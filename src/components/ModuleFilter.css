@@ -111,9 +111,11 @@
 .mfilter__option--on:focus-visible {
   background: var(--primary-tint-14);
 }
-/* Muted ink drops under 4.5:1 on the selected and hover tints; use the full text colour there */
+/* Muted ink drops under 4.5:1 on the selected, hover and focus tints; use the full text colour there */
 .mfilter__option:hover .mfilter__option-name,
 .mfilter__option:hover .mfilter__count,
+.mfilter__option:focus-visible .mfilter__option-name,
+.mfilter__option:focus-visible .mfilter__count,
 .mfilter__option--on .mfilter__option-name,
 .mfilter__option--on .mfilter__count {
   color: var(--color-text);
@@ -123,8 +125,12 @@
   font-size: 14px;
   font-weight: 600;
 }
+/* Names line up after codes of up to 5 characters; longer codes (up to 10) push the name along
+   instead of running into it, and the name shortens with an ellipsis. */
 .mfilter__option-code {
-  width: 44px;
+  flex: none;
+  min-width: 44px;
+  white-space: nowrap;
   font-family: var(--font-mono);
   font-weight: 600;
   font-size: 13px;

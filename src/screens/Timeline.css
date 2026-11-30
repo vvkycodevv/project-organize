@@ -1,5 +1,7 @@
 /* 2.8 Timeline (144:2722) */
 .tl {
+  /* Holds the visually hidden live region, so it stays inside the off-screen panel (no sideways scroll) */
+  position: relative;
   gap: 28px;
   padding-bottom: 160px;
 }
@@ -71,10 +73,29 @@
   font-weight: 500;
   color: var(--color-text-muted);
 }
-/* As in Figma 2.8 the selected week's label looks like the others; the week summary below names it. */
 .tl__col--now .tl__col-label {
   font-weight: 600;
   color: var(--color-primary-text, var(--color-primary));
+}
+/* Selected week (the one the summary below lists): a tab-style bar on the header edge and a
+   full-ink label. Distinct from the current week's tint and from the full focus outline. */
+.tl__col--selected .tl__col-label {
+  font-weight: 600;
+  color: var(--color-text);
+}
+.tl__col--now.tl__col--selected .tl__col-label {
+  color: var(--color-primary-text, var(--color-primary));
+}
+.tl__col--selected::after {
+  content: '';
+  position: absolute;
+  left: 18%;
+  right: 18%;
+  top: calc(var(--head) - 3px);
+  height: 3px;
+  border-radius: 2px 2px 0 0;
+  background: var(--color-primary-border, var(--color-primary));
+  pointer-events: none;
 }
 
 .tl__axis {
@@ -250,6 +271,7 @@
 .tl__selected-title {
   font-size: 16px;
   font-weight: 600;
+  border-radius: 4px;
 }
 .tl__week-docs {
   display: grid;
@@ -284,6 +306,12 @@
   max-width: 460px;
   font-size: 14px;
   color: var(--color-text-muted);
+}
+.tl__empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
 }
 @media (max-width: 1100px) {
   .tl__area {

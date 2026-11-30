@@ -38,7 +38,12 @@
 }
 .dash__module-card:hover {
   border-color: var(--color-border-strong);
-  background: color-mix(in srgb, var(--color-surface) 90%, var(--color-text) 3%);
+  /* Opaque: a 3% lift of the surface toward the text colour */
+  background: color-mix(in srgb, var(--color-surface) 97%, var(--color-text));
+}
+/* Muted ink drops under 4.5:1 on the lifted fill; use the full text colour there */
+.dash__module-card:hover :is(.dash__module-count, .dash__module-last) {
+  color: var(--color-text);
 }
 .dash__module-code {
   display: flex;
@@ -54,6 +59,7 @@
   width: 10px;
   height: 10px;
   border-radius: 50%;
+  background: var(--c);
 }
 .dash__module-name {
   font-size: 14px;
@@ -171,6 +177,18 @@
   width: 7px;
   height: 7px;
   border-radius: 50%;
+  background: var(--c);
+}
+/* A file dropped that day that still waits for a module: an open ring in muted ink */
+.dash__day-dot--waiting {
+  background: none;
+  box-shadow: inset 0 0 0 1.5px var(--color-text-muted);
+}
+/* Light theme: the stored pastel module colours are 1.3 to 2.2:1 on paper. Deepen the dots (as the
+   timeline tiles do) so they reach 3.6:1 on every day tile and card. */
+:root[data-theme='light'] .dash__module-dot,
+:root[data-theme='light'] .dash__day-dot:not(.dash__day-dot--waiting) {
+  background: color-mix(in oklab, var(--c) 65%, black);
 }
 .dash__today-label {
   font-size: 13px;

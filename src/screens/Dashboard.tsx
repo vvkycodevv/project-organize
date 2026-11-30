@@ -1,48 +1,34 @@
-import { useMemo, useRef, useState } from 'react';
+import { useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
+import { flushSync } from 'react-dom';
 import { Link } from 'react-router';
 import { Button, ButtonLink } from '../components/Button';
 import { DocumentCard } from '../components/DocumentCard';
 import { DropZone } from '../components/DropZone';
 import { ModuleChip } from '../components/ModuleChip';
-import { ACCEPT_ATTR } from '../config';
-import { addDays, dayOfWeek, fmtDate, mondayOf, parseISO, plural, semesterWeek, WEEKDAYS_SHORT } from '../lib/dates';
+import { addDays, dayOfWeek, fmtDate, mondayOf, parseISO, plural, semesterStatus, semesterWeek, WEEKDAYS_SHORT } from '../lib/dates';
 import { activeModules, byAddedDesc, filedDocs, unsortedDocs, useAppState, useToday } from '../state/store';
+import type { Doc } from '../state/types';
 import { eatFiles } from '../app/dropFlow';
 import './Dashboard.css';
 import { Icon } from '../components/Icon';
 
+/** A file still waiting for a module links to Sort Review and says so instead of naming a module. */
+function unsortedMeta(doc: Doc, toFolder: boolean) {
+  return `${toFolder ? 'In Unsorted' : 'Needs a module'} · ${fmtDate(doc.date)}`;
+}
+
 /** 2.5 Dashboard, 2.4 Dashboard / Empty and 2.5c (after a drop: new files highlighted). */
-export function Dashboard({ active }: { active: boolean }) {
+export function Dashboard({ active, onPickFiles }: { active: boolean; onPickFiles: () => void }) {
   const state = useAppState();
   const today = useToday();
-  const picker = useRef<HTMLInputElement>(null);
   const modules = activeModules(state);
   const docs = filedDocs(state);
   const unsorted = unsortedDocs(state);
+  const toFolder = state.settings.unplaceable === 'folder';
   const { semesterStart, semesterWeeks, semesterName } = state.settings;
-  const week = semesterStart ? semesterWeek(today, semesterStart) : 0;
-  const inSemester = week >= 1 && week <= semesterWeeks;
-  const period = [semesterName || 'This semester', inSemester ? `Week ${week} of ${semesterWeeks}` : null].filter(Boolean).join(' · ');
+  const period = [semesterName || 'This semester', semesterStatus(today, semesterStart, semesterWeeks)].filter(Boolean).join(' · ');
 
   const isEmpty = docs.length === 0 && unsorted.length === 0;
-
-  const pick = () => picker.current?.click();
-  const fileInput = (
-    <input
-      ref={picker}
-      type="file"
-      multiple
-      accept={ACCEPT_ATTR}
-      className="visually-hidden"
-      tabIndex={-1}
-      aria-hidden="true"
-      onChange={(e) => {
-        const files = Array.from(e.target.files ?? []);
-        e.target.value = '';
-        if (files.length) void eatFiles(files);
-      }}
-    />
-  );
 
   if (isEmpty) {
     return (
@@ -75,15 +61,17 @@ export function Dashboard({ active }: { active: boolean }) {
     );
   }
 
+  // Files waiting for a module are part of what was just added, so they are listed too (linking to Sort Review).
+  const recent = [...docs, ...unsorted].sort(byAddedDesc).slice(0, 5);
+
   return (
     <div className="page dash">
-      {fileInput}
       <header className="page-header">
         <div className="page-header__titles">
           <h1 className="page-header__title">Dashboard</h1>
           <p className="page-header__sub">{period}</p>
         </div>
-        <Button variant="primary" onClick={pick}>
+        <Button variant="primary" onClick={onPickFiles}>
           <Icon name="plus" />
           Drop documents
         </Button>
@@ -92,7 +80,7 @@ export function Dashboard({ active }: { active: boolean }) {
       {unsorted.length > 0 && (
         <div className="dash__notice" role="status">
           <p className="dash__notice-text">
-            {state.settings.unplaceable === 'folder'
+            {toFolder
               ? `${plural(unsorted.length, 'file')} in Unsorted`
               : `${plural(unsorted.length, 'file')} ${unsorted.length === 1 ? 'needs' : 'need'} a module`}
           </p>
@@ -112,7 +100,7 @@ export function Dashboard({ active }: { active: boolean }) {
             return (
               <Link key={m.code} to={`/modules/${m.code}`} className="dash__module-card">
                 <span className="dash__module-code">
-                  <span className="dash__module-dot" style={{ background: m.color }} />
+                  <span className="dash__module-dot" style={{ '--c': m.color } as CSSProperties} />
                   {m.code}
                 </span>
                 <span className="dash__module-name">{m.name}</span>
@@ -134,12 +122,13 @@ export function Dashboard({ active }: { active: boolean }) {
               Open timeline
             </Link>
           </div>
-          {[...docs]
-            .sort(byAddedDesc)
-            .slice(0, 5)
-            .map((d) => (
+          {recent.map((d) =>
+            d.module ? (
               <DocumentCard key={d.id} doc={d} to={`/doc/${d.id}`} />
-            ))}
+            ) : (
+              <DocumentCard key={d.id} doc={d} to="/review" meta={unsortedMeta(d, toFolder)} />
+            ),
+          )}
         </section>
         <ThisWeek today={today} />
       </div>
@@ -150,31 +139,67 @@ export function Dashboard({ active }: { active: boolean }) {
 function ThisWeek({ today }: { today: string }) {
   const state = useAppState();
   const { semesterStart, semesterWeeks } = state.settings;
-  const docs = filedDocs(state);
+  const toFolder = state.settings.unplaceable === 'folder';
+  // Every file dropped that day, filed or still waiting for a module (those link to Sort Review).
+  const docs = state.docs;
   const week = semesterStart ? semesterWeek(today, semesterStart) : 0;
   const inSemester = week >= 1 && week <= semesterWeeks;
   // Always the Mon to Sun week containing today, so the tiles match their weekday labels.
   const start = mondayOf(today);
   const end = addDays(start, 6);
   const [selected, setSelected] = useState(today);
+  // "N more" expands the day's list in place; picking another day folds it again.
+  const [expanded, setExpanded] = useState(false);
+  const dayRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const listRef = useRef<HTMLDivElement>(null);
   const colors = new Map(state.modules.map((m) => [m.code, m.color]));
 
-  const days = useMemo(
-    () =>
-      Array.from({ length: 7 }, (_, i) => {
-        const iso = addDays(start, i);
-        // Dots mark what was dropped that day, the same files the day list below shows.
-        const mods = [...new Set(docs.filter((d) => d.droppedAt === iso).map((d) => d.module!))];
-        return { iso, mods };
-      }),
-    [start, docs],
-  );
+  const days = Array.from({ length: 7 }, (_, i) => {
+    const iso = addDays(start, i);
+    // Dots mark what was dropped that day, the same files the day list below shows.
+    const dropped = docs.filter((d) => d.droppedAt === iso);
+    const mods = [...new Set(dropped.filter((d) => d.module).map((d) => d.module!))];
+    const waiting = dropped.filter((d) => !d.module).length;
+    return { iso, mods, waiting };
+  });
 
   const dayDocs = docs.filter((d) => d.droppedAt === selected).sort(byAddedDesc);
-  const shown = dayDocs.slice(0, 2);
+  const shown = expanded ? dayDocs : dayDocs.slice(0, 2);
   const more = dayDocs.length - shown.length;
   const isToday = selected === today;
   const label = isToday ? `Today · ${fmtDate(today)}` : `${WEEKDAYS_SHORT[dayOfWeek(selected)]} · ${fmtDate(selected)}`;
+
+  const pickDay = (iso: string) => {
+    setSelected(iso);
+    setExpanded(false);
+  };
+  const choose = (i: number) => {
+    pickDay(days[i].iso);
+    dayRefs.current[i]?.focus();
+  };
+  const showMore = () => {
+    const first = shown.length;
+    flushSync(() => setExpanded(true));
+    // The button goes away with the click: keep focus on the first file it revealed.
+    (listRef.current?.children[first] as HTMLElement | undefined)?.focus();
+  };
+  // A radio group: one Tab stop, arrow keys move the choice (APG radio group pattern).
+  const onDaysKey = (e: KeyboardEvent<HTMLDivElement>) => {
+    const i = days.findIndex((d) => d.iso === selected);
+    const next =
+      e.key === 'ArrowRight' || e.key === 'ArrowDown'
+        ? (i + 1) % 7
+        : e.key === 'ArrowLeft' || e.key === 'ArrowUp'
+          ? (i + 6) % 7
+          : e.key === 'Home'
+            ? 0
+            : e.key === 'End'
+              ? 6
+              : null;
+    if (next === null) return;
+    e.preventDefault();
+    choose(next);
+  };
 
   return (
     <section className="dash__week card" aria-labelledby="dash-week">
@@ -193,25 +218,35 @@ function ThisWeek({ today }: { today: string }) {
         </Link>
       </div>
 
-      <div className="dash__days" role="group" aria-label="Days of this week">
-        {days.map(({ iso, mods }, i) => {
+      <div className="dash__days" role="radiogroup" aria-label="Days of this week" onKeyDown={onDaysKey}>
+        {days.map(({ iso, mods, waiting }, i) => {
           const isT = iso === today;
           const isSel = iso === selected;
+          const what = [mods.length ? `files in ${mods.join(', ')}` : '', waiting ? `${plural(waiting, 'file')} without a module` : '']
+            .filter(Boolean)
+            .join(', ');
           return (
             <button
               key={iso}
+              ref={(el) => {
+                dayRefs.current[i] = el;
+              }}
               type="button"
+              role="radio"
+              aria-checked={isSel}
+              aria-current={isT ? 'date' : undefined}
+              tabIndex={isSel ? 0 : -1}
               className={`dash__day${isT ? ' dash__day--today' : ''}${isSel && !isT ? ' dash__day--selected' : ''}`}
-              aria-pressed={isSel}
-              aria-label={`${WEEKDAYS_SHORT[i]} ${fmtDate(iso)}${mods.length ? `, files in ${mods.join(', ')}` : ''}`}
-              onClick={() => setSelected(iso)}
+              aria-label={`${WEEKDAYS_SHORT[i]} ${fmtDate(iso)}${what ? `, ${what}` : ''}`}
+              onClick={() => pickDay(iso)}
             >
               <span className="dash__day-name">{WEEKDAYS_SHORT[i]}</span>
               <span className="dash__day-date">{String(parseISO(iso).getDate()).padStart(2, '0')}</span>
               <span className="dash__day-dots" aria-hidden="true">
-                {mods.slice(0, 3).map((code) => (
-                  <span key={code} className="dash__day-dot" style={{ background: colors.get(code) }} />
+                {mods.slice(0, waiting ? 2 : 3).map((code) => (
+                  <span key={code} className="dash__day-dot" style={{ '--c': colors.get(code) } as CSSProperties} />
                 ))}
+                {waiting > 0 && <span className="dash__day-dot dash__day-dot--waiting" />}
               </span>
             </button>
           );
@@ -219,16 +254,20 @@ function ThisWeek({ today }: { today: string }) {
       </div>
 
       <p className="dash__today-label">{label}</p>
-      <div className="dash__today-list">
+      <div className="dash__today-list" ref={listRef}>
         {shown.length ? (
           <>
-            {shown.map((d) => (
-              <DocumentCard key={d.id} doc={{ ...d, isNew: false }} to={`/doc/${d.id}`} />
-            ))}
+            {shown.map((d) =>
+              d.module ? (
+                <DocumentCard key={d.id} doc={{ ...d, isNew: false }} to={`/doc/${d.id}`} />
+              ) : (
+                <DocumentCard key={d.id} doc={{ ...d, isNew: false }} to="/review" meta={unsortedMeta(d, toFolder)} />
+              ),
+            )}
             {more > 0 && (
-              <Link to="/timeline" className="dash__more">
+              <button type="button" className="dash__more" onClick={showMore}>
                 {more} more {isToday ? 'today' : 'that day'}
-              </Link>
+              </button>
             )}
           </>
         ) : (

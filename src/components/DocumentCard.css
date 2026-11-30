@@ -77,8 +77,17 @@ button.doc-card--new:hover {
   font-weight: 600;
   color: var(--color-text);
 }
+.doc-card__title-row {
+  display: flex;
+  gap: 4px;
+  min-width: 0;
+}
 .doc-card__new {
+  flex: none;
+  white-space: nowrap;
+  font-size: 14px;
   font-weight: 600;
+  color: var(--color-text);
 }
 .doc-card__meta {
   font-size: 12px;

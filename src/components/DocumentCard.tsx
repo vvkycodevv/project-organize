@@ -34,8 +34,11 @@ export function DocumentCard({ doc, to, onClick, meta, selected, className }: Pr
     <>
       <TypeThumb kind={doc.kind} color={doc.module ? color : undefined} />
       <span className="doc-card__info">
-        <span className="doc-card__title" title={doc.title}>
-          {doc.title}
+        {/* The "new" marker sits beside the title, so a long title shortens before the marker is cut. */}
+        <span className="doc-card__title-row">
+          <span className="doc-card__title" title={doc.title}>
+            {doc.title}
+          </span>
           {doc.isNew && <span className="doc-card__new"> · new</span>}
         </span>
         <span className="doc-card__meta">{metaText}</span>

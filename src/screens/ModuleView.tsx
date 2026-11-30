@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { flushSync } from 'react-dom';
 import { Link, Navigate, useNavigate, useParams } from 'react-router';
 import { Button } from '../components/Button';
 import { Dialog } from '../components/Dialog';
@@ -16,6 +17,8 @@ import './ModuleView.css';
 
 /** Newest date groups are shown until about this many documents; the rest sit behind "Show N older documents". */
 const FIRST_PAGE = 11;
+/** Markdown files listed in About before "Show all N". */
+const FIRST_NOTES = 3;
 const KINDS: FileKind[] = ['PDF', 'PPTX', 'MD', 'DOCX'];
 
 type Group = { date: string; docs: Doc[] };
@@ -110,24 +113,27 @@ export function ModuleView() {
   return (
     <div className={`page module-view${empty ? ' module-view--empty' : ''}`}>
       <header className="page-header module-view__header">
-        <span className="module-view__dot" style={{ background: module.color }} aria-hidden="true" />
+        <span className="module-view__dot" style={{ '--c': module.color } as CSSProperties} aria-hidden="true" />
         <div className="page-header__titles">
           <h1 className="page-header__title">{module.code}</h1>
           <p className="page-header__sub">
             {module.name} · {plural(docs.length, 'document')}
           </p>
         </div>
-        <div className="module-view__tools">
-          <Input
-            type="search"
-            className="module-view__search"
-            placeholder={`Search in ${module.code}`}
-            aria-label={`Search in ${module.code}`}
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-          />
-          <ViewToggle value={view} onChange={setView} />
-        </div>
+        {/* Search and the list / grid switch act on the documents, so an empty module has none. */}
+        {!empty && (
+          <div className="module-view__tools">
+            <Input
+              type="search"
+              className="module-view__search"
+              placeholder={`Search in ${module.code}`}
+              aria-label={`Search in ${module.code}`}
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+            <ViewToggle value={view} onChange={setView} />
+          </div>
+        )}
       </header>
 
       {module.archived && (
@@ -181,7 +187,14 @@ export function ModuleView() {
             today={today}
             onTimeline={() => {
               setUi({ moduleFilter: module.code });
-              navigate('/timeline');
+              // Open on this module's latest week up to this one (or its latest week), not on a week without its files.
+              const start = state.settings.semesterStart;
+              const total = state.settings.semesterWeeks;
+              const current = start ? semesterWeek(today, start) : 1;
+              const inTerm = start ? docs.map((d) => semesterWeek(d.date, start)).filter((w) => w >= 1 && w <= total) : [];
+              const upToNow = inTerm.filter((w) => w <= current);
+              const week = upToNow.length ? Math.max(...upToNow) : inTerm.length ? Math.max(...inTerm) : null;
+              navigate('/timeline', week === null ? undefined : { state: { week } });
             }}
             onRename={openRename}
           />
@@ -238,13 +251,19 @@ function About({
   onRename: () => void;
 }) {
   const start = settings.semesterStart;
-  const weeksWithFiles = new Set(docs.map((d) => (start ? semesterWeek(d.date, start) : mondayOf(d.date)))).size;
+  const [allNotes, setAllNotes] = useState(false);
+  const notesRef = useRef<HTMLUListElement>(null);
+  // Semester weeks only: files dated before week 1 or after the last week are not in any of them.
+  const weeksWithFiles = start
+    ? new Set(docs.map((d) => semesterWeek(d.date, start)).filter((w) => w >= 1 && w <= settings.semesterWeeks)).size
+    : new Set(docs.map((d) => mondayOf(d.date))).size;
   const notes = docs.reduce((n, d) => n + d.notes.length, 0);
 
   const kindCounts = KINDS.map((k) => ({ kind: k, n: docs.filter((d) => d.kind === k).length }));
   const kindMax = Math.max(1, ...kindCounts.map((k) => k.n));
 
-  const mdNotes = docs.filter((d) => d.kind === 'MD').slice(0, 3);
+  const mdAll = docs.filter((d) => d.kind === 'MD');
+  const mdNotes = allNotes ? mdAll : mdAll.slice(0, FIRST_NOTES);
 
   return (
     <aside className="module-view__about" aria-labelledby="module-view-about">
@@ -265,7 +284,7 @@ function About({
             <li key={kind} className="module-view__type">
               <span className="module-view__type-kind">{kind}</span>
               <span className="module-view__type-bar" aria-hidden="true">
-                <span className="module-view__type-fill" style={{ width: `${(n / kindMax) * 100}%`, background: module.color }} />
+                <span className="module-view__type-fill" style={{ width: `${(n / kindMax) * 100}%`, '--c': module.color } as CSSProperties} />
               </span>
               <span className="module-view__type-count">
                 {n}
@@ -280,7 +299,7 @@ function About({
         {mdNotes.length > 0 && (
           <div className="module-view__notes">
             <p className="module-view__label">Markdown files</p>
-            <ul>
+            <ul ref={notesRef}>
               {mdNotes.map((d) => (
                 <li key={d.id}>
                   <Link to={`/doc/${d.id}`} className="module-view__note">
@@ -293,6 +312,19 @@ function About({
                 </li>
               ))}
             </ul>
+            {mdAll.length > mdNotes.length && (
+              <button
+                type="button"
+                className="module-view__more"
+                onClick={() => {
+                  flushSync(() => setAllNotes(true));
+                  // The button goes away with the click: keep focus on the first file it revealed.
+                  notesRef.current?.querySelectorAll<HTMLElement>('a')[FIRST_NOTES]?.focus();
+                }}
+              >
+                Show all {mdAll.length}
+              </button>
+            )}
           </div>
         )}
 
@@ -330,14 +362,24 @@ function FilesPerWeek({ docs, color, settings, today }: { docs: Doc[]; color: st
   const max = Math.max(0, ...counts);
 
   let caption: string;
-  if (current < 1) caption = `The semester starts on ${fmtDate(mondayOf(start))}`;
+  if (current < 1) caption = `The semester starts on ${fmtDate(start)}`;
   else if (current > settings.semesterWeeks) caption = `The semester ended on ${fmtDate(addDays(weekStart(settings.semesterWeeks, start), 6))}`;
   else caption = `W${current} is this week, starting ${fmtDate(weekStart(current, start))}`;
 
   const summary = weeks.map((w, i) => `W${w} ${plural(counts[i], 'file')}`).join(', ');
 
+  // Up to 10 weeks every label reads "W3". Past that the slots are too narrow for "W10W11": the first
+  // label keeps the W and the rest are plain numbers; past 16 weeks only every other week is labelled,
+  // always with this week and the last one, and never two labels side by side.
+  const dense = weeks.length > 10;
+  const step = weeks.length > 16 ? 2 : 1;
+  const now = Math.min(Math.max(current, 1), last);
+  const anchors = [now, ...[1, last].filter((w) => w !== now && Math.abs(w - now) >= step)];
+  const labelled = (w: number) => anchors.includes(w) || ((w - 1) % step === 0 && anchors.every((a) => Math.abs(a - w) >= step));
+  const labelOf = (w: number) => (!dense || w === 1 ? `W${w}` : String(w));
+
   return (
-    <div className={`module-view__weeks${weeks.length > 10 ? ' module-view__weeks--dense' : ''}`}>
+    <div className={`module-view__weeks${dense ? ' module-view__weeks--dense' : ''}`}>
       <p className="module-view__label">Files per week</p>
       <div className="module-view__bars" role="img" aria-label={`Files per week: ${summary}`}>
         {weeks.map((w, i) => {
@@ -346,7 +388,7 @@ function FilesPerWeek({ docs, color, settings, today }: { docs: Doc[]; color: st
             <span
               key={w}
               className={`module-view__bar${w === current ? ' module-view__bar--now' : ''}`}
-              style={{ height: `${Math.max(6, (n / max) * 60)}px`, background: w === current ? color : undefined }}
+              style={{ height: `${Math.max(6, (n / max) * 60)}px`, ...(w === current ? { '--c': color } : {}) } as CSSProperties}
               title={`W${w}: ${plural(n, 'file')}`}
             />
           ) : (
@@ -357,7 +399,7 @@ function FilesPerWeek({ docs, color, settings, today }: { docs: Doc[]; color: st
       <div className="module-view__week-labels" aria-hidden="true">
         {weeks.map((w) => (
           <span key={w} className={w === current ? 'module-view__week-label--now' : undefined}>
-            W{w}
+            {labelled(w) ? labelOf(w) : ''}
           </span>
         ))}
       </div>

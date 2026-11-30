@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Navigate, Outlet, useLocation, useNavigate } from 'react-router';
 import { TopBar, type TopBarCurrent } from '../components/TopBar';
 import { APP_NAME } from '../config';
-import { docById, findModule, getState, useStore } from '../state/store';
+import { actions, docById, findModule, getState, useStore } from '../state/store';
 import { clearOwlOverride, hideToast, pauseToast, resumeToast, useUi, type Toast } from '../state/ui';
 import { CornerOwl } from './CornerOwl';
 import { DropOverlay } from './DropOverlay';
@@ -58,6 +58,8 @@ export function AppShell() {
     mainRef.current?.scrollTo({ top: 0 });
     document.title = titleFor(pathname);
     clearOwlOverride();
+    // New-file highlights (2.5c) end once the student leaves the main views and the drop flow.
+    if (!/^\/(dashboard|timeline|review|drop)(\/|$)/.test(pathname)) actions.clearNewFlags();
   }, [pathname]);
 
   if (!signedIn) return <Navigate to="/" replace />;

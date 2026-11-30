@@ -1,11 +1,12 @@
-import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { Link, useNavigate } from 'react-router';
-import { ButtonLink } from '../components/Button';
+import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
+import { flushSync } from 'react-dom';
+import { Link, useLocation, useNavigate } from 'react-router';
+import { Button, ButtonLink } from '../components/Button';
 import { DocumentCard, TypeThumb } from '../components/DocumentCard';
 import { ModuleFilter } from '../components/ModuleFilter';
 import { Owl } from '../components/Owl/Owl';
-import { dayOfWeek, fmtDate, plural, semesterWeek, weekRange } from '../lib/dates';
-import { activeModules, filedDocs, useAppState, useToday } from '../state/store';
+import { dayOfWeek, fmtDate, plural, semesterStatus, semesterWeek, weekRange } from '../lib/dates';
+import { activeModules, filedDocs, unsortedDocs, useAppState, useToday } from '../state/store';
 import type { Doc } from '../state/types';
 import { setUi, useUi } from '../state/ui';
 import './Timeline.css';
@@ -44,11 +45,18 @@ function stacksFor(docs: Doc[], keep: (d: Doc) => boolean): { above: Stack; belo
   return { above: cut(above), below: cut(below) };
 }
 
+/** "Show on timeline" (module page) passes the week to open in the navigation state. */
+function weekFromState(st: unknown): number | null {
+  const w = (st as { week?: unknown } | null)?.week;
+  return typeof w === 'number' && Number.isInteger(w) ? w : null;
+}
+
 /** 2.8 Timeline (144:2722) and 2.8e Timeline / Empty (144:2732). */
-export function Timeline({ active }: { active: boolean }) {
+export function Timeline({ active, onPickFiles }: { active: boolean; onPickFiles: () => void }) {
   const state = useAppState();
   const today = useToday();
   const ui = useUi();
+  const location = useLocation();
   const navigate = useNavigate();
   const { semesterStart, semesterWeeks: weeks, semesterName } = state.settings;
   const modules = activeModules(state);
@@ -56,6 +64,8 @@ export function Timeline({ active }: { active: boolean }) {
   // Archived modules are hidden here (and from the filter), so the counts add up.
   const activeCodes = new Set(modules.map((m) => m.code));
   const all = filedDocs(state).filter((d) => activeCodes.has(d.module!));
+  const waiting = unsortedDocs(state).length;
+  const toFolder = state.settings.unplaceable === 'folder';
   const thisWeek = semesterStart ? semesterWeek(today, semesterStart) : 1;
   const clampWeek = (w: number) => Math.min(weeks, Math.max(1, w));
 
@@ -88,8 +98,15 @@ export function Timeline({ active }: { active: boolean }) {
     return before.length ? before[before.length - 1] : (withDocs[withDocs.length - 1] ?? clampWeek(thisWeek));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [byWeek, thisWeek]);
-  const [picked, setPicked] = useState<number | null>(null);
-  const selectedWeek = picked ?? defaultWeek;
+  const [picked, setPicked] = useState<number | null>(() => weekFromState(location.state));
+  // A later navigation that names a week (another "Show on timeline") selects it too.
+  const [navKey, setNavKey] = useState(location.key);
+  if (navKey !== location.key) {
+    setNavKey(location.key);
+    const w = weekFromState(location.state);
+    if (w !== null) setPicked(w);
+  }
+  const selectedWeek = clampWeek(picked ?? defaultWeek);
 
   const counts = useMemo(() => {
     const c: Record<string, number> = {};
@@ -98,12 +115,8 @@ export function Timeline({ active }: { active: boolean }) {
   }, [all]);
 
   const empty = all.length === 0;
-  const inSemester = thisWeek >= 1 && thisWeek <= weeks;
-  const sub = [
-    semesterName || 'This semester',
-    inSemester ? `Week ${thisWeek} of ${weeks}` : thisWeek < 1 ? 'Semester starts soon' : 'Semester finished',
-    empty ? 'No documents yet' : null,
-  ]
+  const waitingNote = toFolder ? `${plural(waiting, 'file')} in Unsorted` : `${plural(waiting, 'file')} waiting in Sort Review`;
+  const sub = [semesterName || 'This semester', semesterStatus(today, semesterStart, weeks), empty ? (waiting ? waitingNote : 'No documents yet') : null]
     .filter(Boolean)
     .join(' · ');
 
@@ -111,15 +124,35 @@ export function Timeline({ active }: { active: boolean }) {
   const sel = cols[selectedWeek - 1];
   const [ws, we] = weekRange(selectedWeek, semesterStart);
   const selDocs = [...(sel?.all ?? [])].sort((a, b) => a.date.localeCompare(b.date));
-  const mod = modules.find((m) => m.code === filter);
-  const summaryCount =
-    filter === 'all'
-      ? selDocs.length
-        ? `${selDocs.length} document${selDocs.length === 1 ? '' : 's'}`
-        : 'No documents this week'
-      : selDocs.length
-        ? `${selDocs.length} ${mod?.code} document${selDocs.length === 1 ? '' : 's'}`
-        : `No ${mod?.code} documents this week`;
+
+  /** "3 documents", "2 MATH documents", "No MATH documents": the heading says which week. */
+  const summaryFor = (week: number, f: string) => {
+    const n = (byWeek.get(week) ?? []).filter((d) => f === 'all' || d.module === f).length;
+    const what = f === 'all' ? 'document' : `${f} document`;
+    return n ? plural(n, what) : `No ${what}s`;
+  };
+
+  // Week and filter changes are announced as one short line, not by reading out every card.
+  const [live, setLive] = useState('');
+  const announce = (week: number, f: string) => setLive(`Week ${week}, ${summaryFor(week, f).replace(/^No /, 'no ')}`);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+
+  const selectWeek = (w: number, fromKeyboard: boolean) => {
+    if (!fromKeyboard) {
+      setPicked(w);
+      announce(w, filter);
+    } else {
+      // Keyboard: land on the week's summary, so its documents are the next Tab stops.
+      flushSync(() => setPicked(w));
+      headingRef.current?.focus();
+    }
+  };
+
+  // The chosen week is kept in the history entry, so Back from a document returns to it.
+  useEffect(() => {
+    if (!active || picked === null || weekFromState(location.state) === picked) return;
+    navigate(location.pathname, { replace: true, state: { week: picked } });
+  }, [active, picked, location, navigate]);
 
   return (
     <div className="page tl">
@@ -129,7 +162,16 @@ export function Timeline({ active }: { active: boolean }) {
           <p className="page-header__sub">{sub}</p>
         </div>
         {/* 2.8e keeps the filter in the header too (46:1762). */}
-        <ModuleFilter modules={modules} counts={counts} total={all.length} value={filter} onChange={(v) => setUi({ moduleFilter: v })} />
+        <ModuleFilter
+          modules={modules}
+          counts={counts}
+          total={all.length}
+          value={filter}
+          onChange={(v) => {
+            setUi({ moduleFilter: v });
+            if (!empty) announce(selectedWeek, v);
+          }}
+        />
       </header>
 
       <TimelineArea
@@ -138,16 +180,22 @@ export function Timeline({ active }: { active: boolean }) {
         thisWeek={thisWeek}
         todayFrac={todayFraction(dayOfWeek(today))}
         selectedWeek={selectedWeek}
-        onSelectWeek={setPicked}
-        onOpen={(d) => navigate(`/doc/${d.id}`)}
+        onSelectWeek={selectWeek}
         interactive={active}
         empty={empty}
+        waiting={waiting}
+        toFolder={toFolder}
+        onPickFiles={onPickFiles}
       />
 
+      <div className="visually-hidden" role="status">
+        {live}
+      </div>
+
       {!empty && (
-        <section className="tl__selected" aria-live="polite">
-          <h2 className="tl__selected-title">
-            Week {selectedWeek} · {fmtDate(ws)} to {fmtDate(we)} · {summaryCount}
+        <section className="tl__selected" aria-labelledby="tl-selected">
+          <h2 className="tl__selected-title" id="tl-selected" ref={headingRef} tabIndex={-1}>
+            Week {selectedWeek} · {fmtDate(ws)} to {fmtDate(we)} · {summaryFor(selectedWeek, filter)}
           </h2>
           {selDocs.length > 0 && (
             <div className="tl__week-docs">
@@ -181,24 +229,29 @@ function TimelineArea({
   todayFrac,
   selectedWeek,
   onSelectWeek,
-  onOpen,
   interactive,
   empty,
+  waiting,
+  toFolder,
+  onPickFiles,
 }: {
   cols: WeekCol[];
   weeks: number;
   thisWeek: number;
   todayFrac: number;
   selectedWeek: number;
-  onSelectWeek: (w: number) => void;
-  onOpen: (d: Doc) => void;
+  onSelectWeek: (w: number, fromKeyboard: boolean) => void;
   interactive: boolean;
   empty: boolean;
+  waiting: number;
+  toFolder: boolean;
+  onPickFiles: () => void;
 }) {
   const state = useAppState();
   const areaRef = useRef<HTMLDivElement>(null);
   const [hover, setHover] = useState<{ doc: Doc; x: number; y: number; side: 'left' | 'right' } | null>(null);
   const tipId = useId();
+  const hintId = useId();
   // The card stays while the pointer moves from the tile onto it (WCAG 1.4.13 hoverable)...
   const closeTimer = useRef<number | undefined>(undefined);
   const cancelClose = () => window.clearTimeout(closeTimer.current);
@@ -210,7 +263,7 @@ function TimelineArea({
   // ...and Escape dismisses it wherever focus is (1.4.13 dismissible), not only on a focused tile.
   useEffect(() => {
     if (!hover) return;
-    const onKey = (e: KeyboardEvent) => {
+    const onKey = (e: globalThis.KeyboardEvent) => {
       if (e.key === 'Escape') setHover(null);
     };
     document.addEventListener('keydown', onKey);
@@ -234,6 +287,48 @@ function TimelineArea({
   // Left of the line (as in Figma) when the 32px tile fits inside the column, otherwise right of it.
   const nowGap = (areaW / weeks) * todayFrac - NOW_GAP - 16 >= 2 ? -NOW_GAP : NOW_GAP;
 
+  /*
+   * The grid is one Tab stop (roving tabindex): Left / Right move between weeks, Up / Down run
+   * through a week's files from the top tile to the bottom one, Home / End jump to the first and
+   * last week. Each column lists its week button first, then its tiles in screen order.
+   */
+  const columns = useMemo(
+    () =>
+      cols.map((c) => [
+        `week:${c.week}`,
+        ...(c.above.overflow ? [`more:${c.week}:above`] : []),
+        ...c.above.docs.map((d) => `doc:${d.id}`),
+        ...c.below.docs.map((d) => `doc:${d.id}`),
+        ...(c.below.overflow ? [`more:${c.week}:below`] : []),
+      ]),
+    [cols],
+  );
+  const [cursor, setCursor] = useState<string | null>(null);
+  const current = cursor && columns.some((c) => c.includes(cursor)) ? cursor : `week:${selectedWeek}`;
+  const stop = (key: string) => (interactive && !empty && key === current ? 0 : -1);
+  const focusKey = (key: string) => {
+    setCursor(key);
+    areaRef.current?.querySelector<HTMLElement>(`[data-nav="${CSS.escape(key)}"]`)?.focus();
+  };
+  const onGridKey = (e: KeyboardEvent<HTMLDivElement>) => {
+    const key = (e.target as HTMLElement).closest('[data-nav]')?.getAttribute('data-nav');
+    if (!key) return;
+    const ci = columns.findIndex((c) => c.includes(key));
+    if (ci < 0) return;
+    const ri = columns[ci].indexOf(key);
+    const last = columns.length - 1;
+    let next: string | undefined;
+    if (e.key === 'ArrowRight') next = columns[Math.min(ci + 1, last)][0];
+    else if (e.key === 'ArrowLeft') next = columns[Math.max(ci - 1, 0)][0];
+    else if (e.key === 'ArrowDown') next = columns[ci][Math.min(ri + 1, columns[ci].length - 1)];
+    else if (e.key === 'ArrowUp') next = columns[ci][Math.max(ri - 1, 0)];
+    else if (e.key === 'Home') next = columns[0][0];
+    else if (e.key === 'End') next = columns[last][0];
+    if (!next) return;
+    e.preventDefault();
+    focusKey(next);
+  };
+
   const showCard = (doc: Doc, el: HTMLElement) => {
     const area = areaRef.current;
     if (!area) return;
@@ -252,14 +347,17 @@ function TimelineArea({
     const tiles = stack.docs.map((d) => {
       const c = color(d.module);
       const on = hover?.doc.id === d.id;
+      const key = `doc:${d.id}`;
+      // A plain link: Ctrl/Cmd-click, middle-click and "Open in new tab" behave like any other link.
       return (
         <Link
           key={d.id}
           to={`/doc/${d.id}`}
+          data-nav={key}
           className={`tl__tile${on ? ' tl__tile--on' : ''}`}
           style={{ '--c': c } as CSSProperties}
           aria-label={`${d.kind}: ${d.title}, ${d.module}, ${fmtDate(d.date)}`}
-          tabIndex={interactive ? 0 : -1}
+          tabIndex={stop(key)}
           aria-describedby={on ? tipId : undefined}
           onPointerEnter={(e) => {
             cancelClose();
@@ -267,26 +365,26 @@ function TimelineArea({
           }}
           onPointerLeave={closeSoon}
           onFocus={(e) => {
+            setCursor(key);
             cancelClose();
             showCard(d, e.currentTarget);
           }}
           onBlur={() => setHover(null)}
-          onClick={(e) => {
-            e.preventDefault();
-            onOpen(d);
-          }}
         >
           {d.kind}
         </Link>
       );
     });
+    const moreKey = `more:${col.week}:${where}`;
     const more = stack.overflow ? (
       <button
         key="more"
         type="button"
+        data-nav={moreKey}
         className="tl__tile tl__tile--more"
-        onClick={() => onSelectWeek(col.week)}
-        tabIndex={interactive ? 0 : -1}
+        onClick={(e) => onSelectWeek(col.week, e.detail === 0)}
+        onFocus={() => setCursor(moreKey)}
+        tabIndex={stop(moreKey)}
         aria-label={`+${stack.overflow}, ${stack.overflow} more in week ${col.week}`}
       >
         +{stack.overflow}
@@ -326,29 +424,46 @@ function TimelineArea({
       ref={areaRef}
       style={{ '--weeks': weeks, ...(inRange ? { '--today': todayLeft } : {}) } as CSSProperties}
     >
-      {/* Each week's markers follow its column in the DOM so Tab goes W1, its files, W2, ... */}
-      <div className="tl__grid" aria-hidden={empty || undefined}>
-        {cols.map((c) => (
-          <Fragment key={c.week}>
-            <button
-              type="button"
-              className={`tl__col${c.week === thisWeek ? ' tl__col--now' : ''}${c.week === selectedWeek ? ' tl__col--selected' : ''}`}
-              onClick={() => onSelectWeek(c.week)}
-              tabIndex={interactive && !empty ? 0 : -1}
-              aria-pressed={c.week === selectedWeek}
-              aria-label={`W${c.week}, week ${c.week}, ${c.all.length} ${c.all.length === 1 ? 'document' : 'documents'}`}
-            >
-              <span className="tl__col-label">W{c.week}</span>
-            </button>
-            {!empty && (
-              <div className="tl__markers">
-                {renderStack(c, c.above, 'above')}
-                {renderStack(c, c.below, 'below')}
-              </div>
-            )}
-          </Fragment>
-        ))}
+      {/* Each week's markers follow its column in the DOM, so screen readers go W1, its files, W2, ... */}
+      <div
+        className="tl__grid"
+        role={empty ? undefined : 'group'}
+        aria-label={empty ? undefined : 'Semester weeks'}
+        aria-describedby={empty ? undefined : hintId}
+        aria-hidden={empty || undefined}
+        onKeyDown={empty ? undefined : onGridKey}
+      >
+        {cols.map((c) => {
+          const key = `week:${c.week}`;
+          return (
+            <Fragment key={c.week}>
+              <button
+                type="button"
+                data-nav={key}
+                className={`tl__col${c.week === thisWeek ? ' tl__col--now' : ''}${c.week === selectedWeek && !empty ? ' tl__col--selected' : ''}`}
+                onClick={(e) => onSelectWeek(c.week, e.detail === 0)}
+                onFocus={() => setCursor(key)}
+                tabIndex={stop(key)}
+                aria-pressed={c.week === selectedWeek}
+                aria-label={`W${c.week}, week ${c.week}, ${c.all.length} ${c.all.length === 1 ? 'document' : 'documents'}`}
+              >
+                <span className="tl__col-label">W{c.week}</span>
+              </button>
+              {!empty && (
+                <div className="tl__markers">
+                  {renderStack(c, c.above, 'above')}
+                  {renderStack(c, c.below, 'below')}
+                </div>
+              )}
+            </Fragment>
+          );
+        })}
       </div>
+      {!empty && (
+        <p id={hintId} className="visually-hidden">
+          Arrow keys move between weeks and their files
+        </p>
+      )}
       <div className="tl__axis" />
       {inRange && (
         <>
@@ -384,14 +499,38 @@ function TimelineArea({
       {empty && (
         <div className="tl__empty card">
           <Owl mood="idle" size={130} />
-          <h2 className="tl__empty-title">Your timeline is still empty</h2>
-          <p className="tl__empty-text">Drop a few files and each one lands on the week it belongs to</p>
-          <ButtonLink to="/drop" variant="primary" tabIndex={interactive ? 0 : -1}>
-            Drop documents
-          </ButtonLink>
+          {waiting ? (
+            <>
+              <h2 className="tl__empty-title">Nothing on your timeline yet</h2>
+              <p className="tl__empty-text">
+                {waiting === 1
+                  ? toFolder
+                    ? '1 file is in Unsorted. Give it a module in Sort Review and it lands on its week'
+                    : '1 file is waiting in Sort Review. Give it a module and it lands on its week'
+                  : toFolder
+                    ? `${waiting} files are in Unsorted. Give them a module in Sort Review and they land on their week`
+                    : `${waiting} files are waiting in Sort Review. Give them a module and they land on their week`}
+              </p>
+              <div className="tl__empty-actions">
+                <ButtonLink to="/review" variant="primary" tabIndex={interactive ? 0 : -1}>
+                  Review
+                </ButtonLink>
+                <Button onClick={onPickFiles} tabIndex={interactive ? 0 : -1}>
+                  Drop documents
+                </Button>
+              </div>
+            </>
+          ) : (
+            <>
+              <h2 className="tl__empty-title">Your timeline is still empty</h2>
+              <p className="tl__empty-text">Drop a few files and each one lands on the week it belongs to</p>
+              <Button variant="primary" onClick={onPickFiles} tabIndex={interactive ? 0 : -1}>
+                Drop documents
+              </Button>
+            </>
+          )}
         </div>
       )}
     </div>
   );
 }
-
