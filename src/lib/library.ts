@@ -278,3 +278,11 @@ export async function writeNotesToLibrary(doc: Doc, markdown: string): Promise<b
     return false;
   }
 }
+
+/**
+ * Where a document's file is in the library folder now (the path parts inside it), or null when it is not
+ * there. Read only. It waits for folder writes already queued, so a move that was just made is seen.
+ */
+export function libraryPathOf(docId: string): Promise<string[] | null> {
+  return serial(async () => ((await getMeta<PathMap>(PATHS_KEY).catch(() => undefined)) ?? {})[docId] ?? null);
+}

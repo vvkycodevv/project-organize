@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { Button } from '../components/Button';
 import { Dialog } from '../components/Dialog';
@@ -6,8 +6,8 @@ import { DocPreview, forgetPreview } from '../components/DocPreview';
 import { Field, Input } from '../components/Input';
 import { ModuleSelect } from '../components/ModuleSelect';
 import { APP_NAME } from '../config';
-import { dateError, fmtDate, fmtSize, parseDisplayDate, plural } from '../lib/dates';
-import { libraryPath, writeToLibrary } from '../lib/library';
+import { dateError, fmtDate, fmtSize, parseDisplayDate, plural, semesterWeek } from '../lib/dates';
+import { libraryPath, libraryPathOf, writeToLibrary } from '../lib/library';
 import { actions, activeModules, DEFAULT_SETTINGS, docById, findModule, getState, moduleColor, useAppState } from '../state/store';
 import type { AppState, Doc } from '../state/types';
 import { showToast, useCornerOwl } from '../state/ui';
@@ -38,6 +38,31 @@ function extOf(name: string): string {
 /** Characters no file name can have (the same rule as the library folder, lib/library.ts). */
 const BAD_NAME_CHARS = /[\\/:*?"<>|]+/g;
 const cleanFileName = (v: string) => v.replace(BAD_NAME_CHARS, '-').replace(/\s+/g, ' ').trim();
+/** The name itself, without the extension and outer dots: ".pdf" and "..." have none. */
+const stemOf = (v: string) =>
+  cleanFileName(v)
+    .replace(/\.[A-Za-z0-9]{1,6}$/, '')
+    .replace(/^\.+|\.+$/g, '')
+    .trim();
+
+/**
+ * The date part the owl adds to its reason: "(dated 10/11/2026)", "(it's from week 9)", "(it's from calendar
+ * week 45)", "(dropped on …)", "(using the file date)", or "on 03/11/2026" in the demo library.
+ */
+const DATE_CLAUSE =
+  / (?:\((?:dated|dropped on) (\d\d\/\d\d\/\d{4})\)|\(it's from (calendar )?week (\d+)\)|\(using the file date\)|on (\d\d\/\d\d\/\d{4}))\.$/;
+
+/**
+ * The reason as shown. A date or semester week it gives that no longer fits the document's date (the date was
+ * set by hand since, here or in Sort Review) is left out, so the card never shows two different dates.
+ */
+const shownReason = (doc: Doc, semesterStart: string) =>
+  doc.reason.replace(DATE_CLAUSE, (clause, dated?: string, calendar?: string, week?: string, on?: string) => {
+    const said = dated ?? on;
+    if (said) return said === fmtDate(doc.date) ? clause : '.';
+    if (week && !calendar && semesterStart) return semesterWeek(doc.date, semesterStart) === Number(week) ? clause : '.';
+    return clause;
+  });
 
 /** A module a document can be filed in: one that exists, and is not archived unless it is the document's own. */
 function canFileIn(s: AppState, code: string | null, own: string | null): code is string {
@@ -53,18 +78,21 @@ function DetailsBody({ doc, state }: { doc: Doc; state: AppState }) {
   const [module, setModule] = useState<string | null>(doc.module);
   const [dateText, setDateText] = useState(fmtDate(doc.date));
   const [fileName, setFileName] = useState(doc.fileName);
+  // The stored values the form started from. When one changes under the form (saved in another tab, a module
+  // renamed in Settings, "Move to module"), a field the student has not touched follows it, and saving writes
+  // only the fields the student changed, so a change saved elsewhere is never put back.
+  const [base, setBase] = useState(() => ({ title: doc.title, module: doc.module, date: doc.date, fileName: doc.fileName }));
+  if (doc.title !== base.title || doc.module !== base.module || doc.date !== base.date || doc.fileName !== base.fileName) {
+    setBase({ title: doc.title, module: doc.module, date: doc.date, fileName: doc.fileName });
+    if (title === base.title) setTitle(doc.title);
+    if (module === base.module) setModule(doc.module);
+    if (parseDisplayDate(dateText) === base.date) setDateText(fmtDate(doc.date));
+    if (fileName === base.fileName) setFileName(doc.fileName);
+  }
   // The hint stays after the name was cleaned on blur, so the form does not jump under the pointer.
   const [nameCleaned, setNameCleaned] = useState(false);
   const [showErrors, setShowErrors] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
-
-  // The stored module changed under the form (renamed in Settings, maybe in another tab, or "Move to module"):
-  // an unchanged Module field follows it, so saving never writes a code that no longer exists.
-  const [baseModule, setBaseModule] = useState(doc.module);
-  if (doc.module !== baseModule) {
-    setBaseModule(doc.module);
-    if (module === baseModule) setModule(doc.module);
-  }
 
   const modules = useMemo(() => {
     const list = activeModules(state);
@@ -77,15 +105,33 @@ function DetailsBody({ doc, state }: { doc: Doc; state: AppState }) {
     title: title.trim() ? null : 'Give the document a title.',
     module: canFileIn(state, module, doc.module) ? null : 'Pick a module.',
     date: isoDate ? null : dateError(dateText),
-    fileName: cleanFileName(fileName) ? null : 'The file needs a name.',
+    fileName: stemOf(fileName) ? null : 'The file needs a name.',
   };
   const hasErrors = Object.values(errors).some(Boolean);
   const err = (k: keyof typeof errors) => (showErrors ? errors[k] : null);
 
-  // With a library folder: the real path (computed live from the form). Without: the Module > Date > Title order.
-  const [locModule, locDate, locFile] = libraryPath({ module, date: isoDate ?? doc.date, title: title.trim() || doc.title, kind: doc.kind });
+  // With a library folder: where the file really is (read from the folder's records; "Title (2).pdf" when another
+  // document has the name), and where it will go while title, module or date have unsaved changes.
+  // Without one: the Module > Date > Title order it is filed in.
   const folder = state.settings.libraryLabel !== DEFAULT_SETTINGS.libraryLabel ? state.settings.libraryLabel : null;
-  const location = folder ? `${folder} / ${locModule} / ${locDate} / ${locFile}` : `${locModule} › ${fmtDate(locDate)} › ${title.trim() || doc.title}`;
+  const formTitle = title.trim() || doc.title;
+  const formPath = libraryPath({ module, date: isoDate ?? doc.date, title: formTitle, kind: doc.kind });
+  const moving = formPath.join('/') !== libraryPath(doc).join('/');
+  const [stored, setStored] = useState<string[] | null | undefined>(undefined);
+  useEffect(() => {
+    if (!folder) return;
+    let live = true;
+    void libraryPathOf(doc.id).then((path) => live && setStored(path));
+    return () => {
+      live = false;
+    };
+  }, [folder, doc.id, doc.module, doc.date, doc.title, doc.kind]);
+  const inFolder = (parts: string[]) => `${folder} / ${parts.join(' / ')}`;
+  let location: string;
+  if (!folder) location = `${module ?? 'Unsorted'} > ${fmtDate(isoDate ?? doc.date)} > ${formTitle}`;
+  else if (!doc.hasFile) location = 'Not in the folder';
+  else if (moving) location = `${stored ? 'Will move to' : 'Will be saved to'} ${inFolder(formPath)}`;
+  else location = stored === undefined ? '' : stored ? inFolder(stored) : 'Not in the folder yet';
 
   const color = moduleColor(state, doc.module);
   const latest = latestNote(doc);
@@ -101,13 +147,28 @@ function DetailsBody({ doc, state }: { doc: Doc; state: AppState }) {
       document.getElementById(first === 'module' ? MODULE_FIELD_ID : `details-${first}`)?.focus();
       return;
     }
-    let name = cleanFileName(fileName);
-    const ext = extOf(doc.fileName);
-    if (ext && !name.toLowerCase().endsWith(ext.toLowerCase())) name += ext;
-    actions.updateDoc(doc.id, { title: title.trim(), module, date: isoDate, fileName: name, confirmed: true, ...(module !== doc.module ? { reason: '' } : {}) });
+    // Only what the student changed; the rest stays as stored, also when another tab saved it meanwhile.
+    const patch: Partial<Doc> = {};
+    if (title.trim() !== base.title) patch.title = title.trim();
+    if (module !== base.module) patch.module = module;
+    if (isoDate !== base.date) patch.date = isoDate;
+    if (fileName !== base.fileName) {
+      let name = cleanFileName(fileName);
+      const ext = extOf(doc.fileName);
+      if (ext && !name.toLowerCase().endsWith(ext.toLowerCase())) name += ext;
+      if (name !== base.fileName) patch.fileName = name;
+    }
+    // The owl's reason explains its own choice: a new module makes it "You filed it in …", and a new date
+    // drops the date it gave ("…, so it went to ITPRB (dated 10/11/2026).").
+    if (patch.module !== undefined) patch.reason = '';
+    else if (patch.date) patch.reason = doc.reason.replace(DATE_CLAUSE, '.');
+    const changed = Object.keys(patch).length > 0;
+    if (changed || !doc.confirmed) actions.updateDoc(doc.id, { ...patch, confirmed: true });
+    // The folder gets the change, or the file when it is not there yet; an unchanged file is not copied again.
     const updated = docById(getState(), doc.id);
-    if (updated) void writeToLibrary(updated);
-    showToast({ text: `Saved to ${module} > ${fmtDate(isoDate)} > ${title.trim()}` }, 4000);
+    if (updated && (changed || !doc.confirmed || (folder && !stored))) void writeToLibrary(updated);
+    const now = docById(getState(), doc.id) ?? doc;
+    showToast({ text: `Saved to ${now.module} > ${fmtDate(now.date)} > ${now.title}` }, 4000);
     // Back to the viewer it was opened from (keeps its page / notes panel), so "< Back" there
     // does not lead into this form again; otherwise the viewer replaces the form in history.
     if (routeState?.fromViewer === doc.id) navigate(-1);
@@ -229,7 +290,8 @@ function DetailsBody({ doc, state }: { doc: Doc; state: AppState }) {
                   const ext = extOf(doc.fileName);
                   const v = cleanFileName(fileName);
                   if (v !== fileName.trim()) setNameCleaned(true);
-                  setFileName(v && ext && !v.toLowerCase().endsWith(ext.toLowerCase()) ? v + ext : v);
+                  if (!stemOf(v)) setShowErrors(true);
+                  setFileName(stemOf(v) && ext && !v.toLowerCase().endsWith(ext.toLowerCase()) ? v + ext : v);
                 }}
               />
             )}
@@ -289,8 +351,10 @@ function DetailsBody({ doc, state }: { doc: Doc; state: AppState }) {
           </dl>
 
           <div className="details__why">
-            <p className="details__why-title">Why it was sorted here</p>
-            <p className="details__why-text">{doc.reason || (doc.module ? `You filed it in ${doc.module} yourself.` : 'It is waiting for you to pick a module.')}</p>
+            <p className="details__why-title">{doc.module ? 'Why it was sorted here' : "Why it isn't sorted yet"}</p>
+            <p className="details__why-text">
+              {shownReason(doc, state.settings.semesterStart) || (doc.module ? `You filed it in ${doc.module} yourself.` : 'It is waiting for you to pick a module.')}
+            </p>
           </div>
 
           <div className="details__notes">

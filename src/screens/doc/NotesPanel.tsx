@@ -17,6 +17,38 @@ type Scope = 'page' | 'all';
 
 const optionsId = (noteId: string) => `note-options-${noteId}`;
 
+/** Longest linked passage, the ellipsis included (the passage input has the same maxLength). */
+const QUOTE_MAX = 240;
+
+/** A long passage is cut at a word and ends in "…", so it never stops mid-word without a sign. */
+function shortQuote(text: string): string {
+  if (text.length <= QUOTE_MAX) return text;
+  const cut = text.slice(0, QUOTE_MAX - 1);
+  return `${(/\s/.test(text[QUOTE_MAX - 1]) ? cut : cut.replace(/\s+\S*$/, '')).trimEnd()}…`;
+}
+
+/**
+ * The part of the current selection that lies on the page's own text (the PDF text layer or a text page),
+ * or '' when none of it does. A drag that runs past the page is trimmed to the page, so marker digits,
+ * the page number and the notes panel's own words never become a linked passage.
+ */
+function pageSelection(): string {
+  const sel = window.getSelection();
+  if (!sel || sel.isCollapsed || !sel.rangeCount) return '';
+  const host = document.querySelector('.viewer__stage .textLayer, .viewer__stage .text-page:not(.text-page--empty)');
+  const range = sel.getRangeAt(0);
+  if (!host || !range.intersectsNode(host)) return '';
+  const page = document.createRange();
+  page.selectNodeContents(host);
+  if (range.compareBoundaryPoints(Range.START_TO_START, page) > 0) page.setStart(range.startContainer, range.startOffset);
+  if (range.compareBoundaryPoints(Range.END_TO_END, page) < 0) page.setEnd(range.endContainer, range.endOffset);
+  if (page.collapsed) return '';
+  // Read through the selection, which keeps the page's line breaks as spaces; the highlight shrinks to the page.
+  sel.removeAllRanges();
+  sel.addRange(page);
+  return sel.toString();
+}
+
 /** Notes Panel from 2.11 Document Notes (44:2380) and its empty state 2.11e (46:2411). Styles: DocumentViewer.css. */
 export function NotesPanel({
   doc,
@@ -24,6 +56,7 @@ export function NotesPanel({
   pins,
   showPins,
   onGoToPage,
+  takeFocus,
 }: {
   doc: Doc;
   page: number;
@@ -31,6 +64,8 @@ export function NotesPanel({
   /** Numbered pins only where the page draws the matching markers (demo pages). */
   showPins: boolean;
   onGoToPage: (p: number) => void;
+  /** True once when the student opened the panel with "Take notes": the composer then takes focus. */
+  takeFocus: () => boolean;
 }) {
   const [scope, setScope] = useState<Scope>('all');
   // Unsaved text is kept per document (drafts.ts), so hiding the panel or leaving the viewer keeps it.
@@ -41,8 +76,27 @@ export function NotesPanel({
   const [quoteEditing, setQuoteEditing] = useState(saved.quoteEditing);
   const [editing, setEditing] = useState(saved.editing && doc.notes.some((n) => n.id === saved.editing?.id) ? saved.editing : null);
   const selectionRef = useRef('');
+  const panelRef = useRef<HTMLElement>(null);
   const draftRef = useRef<HTMLTextAreaElement>(null);
+  const editRef = useRef<HTMLTextAreaElement>(null);
+  // Counts the student's Edit choices: each one puts focus in the note's text box with the cursor after the text,
+  // so typing adds to the note. Not on mount, so an edit restored from a draft does not take focus.
+  const [editRequest, setEditRequest] = useState(0);
   const draftId = useId();
+
+  useEffect(() => {
+    if (!takeFocus()) return;
+    // Stacked under the viewer (narrower windows) the panel opens below the fold.
+    panelRef.current?.scrollIntoView({ block: 'nearest' });
+    draftRef.current?.focus({ preventScroll: true });
+  }, [takeFocus]);
+
+  useEffect(() => {
+    const el = editRef.current;
+    if (!editRequest || !el) return;
+    el.focus();
+    el.setSelectionRange(el.value.length, el.value.length);
+  }, [editRequest]);
 
   useEffect(() => {
     writeDraft(doc.id, { text: draft, quote, quotePage, quoteEditing, editing });
@@ -77,10 +131,11 @@ export function NotesPanel({
   };
 
   const linkHighlight = () => {
-    const picked = (selectionRef.current || window.getSelection()?.toString() || '').replace(/\s+/g, ' ').trim();
+    // Demo documents draw placeholder lines with no text to select: the student types the passage.
+    const picked = doc.hasFile ? (selectionRef.current || pageSelection()).replace(/\s+/g, ' ').trim() : '';
     selectionRef.current = '';
     if (picked) {
-      setQuote(picked.slice(0, 240));
+      setQuote(shortQuote(picked));
       setQuotePage(page);
       setQuoteEditing(false);
     } else {
@@ -112,8 +167,11 @@ export function NotesPanel({
   };
 
   const onNoteMenu = (n: Note, action: string) => {
-    if (action === 'edit') setEditing({ id: n.id, text: n.text });
-    else if (action === 'delete') {
+    if (action === 'edit') {
+      // Choosing Edit again on the note being edited keeps the text typed so far.
+      if (editing?.id !== n.id) setEditing({ id: n.id, text: n.text });
+      setEditRequest((r) => r + 1);
+    } else if (action === 'delete') {
       actions.deleteNote(doc.id, n.id);
       if (editing?.id === n.id) setEditing(null);
       showToast({ text: 'Note deleted' }, 4000);
@@ -122,7 +180,7 @@ export function NotesPanel({
   };
 
   return (
-    <aside className="viewer-notes" aria-labelledby="viewer-notes-title">
+    <aside className="viewer-notes" aria-labelledby="viewer-notes-title" ref={panelRef}>
       <div className="viewer-notes__header">
         <h2 id="viewer-notes-title" className="viewer-notes__title">
           Notes
@@ -172,7 +230,7 @@ export function NotesPanel({
                 className="viewer-notes__quote-input"
                 value={quote}
                 autoFocus
-                maxLength={240}
+                maxLength={QUOTE_MAX}
                 aria-label="Passage to link to this note"
                 placeholder="Type or paste the passage you want to link"
                 onChange={(e) => {
@@ -217,7 +275,7 @@ export function NotesPanel({
             type="button"
             className="viewer-notes__link"
             onPointerDown={() => {
-              selectionRef.current = window.getSelection()?.toString() ?? '';
+              selectionRef.current = doc.hasFile ? pageSelection() : '';
             }}
             onClick={linkHighlight}
           >
@@ -291,9 +349,9 @@ export function NotesPanel({
                 {isEditing ? (
                   <div className="viewer-notes__edit">
                     <textarea
+                      ref={editRef}
                       className="viewer-notes__edit-input"
                       aria-label="Edit note"
-                      autoFocus
                       value={editing.text}
                       onChange={(e) => setEditing({ id: n.id, text: e.target.value })}
                       onKeyDown={(e) => {

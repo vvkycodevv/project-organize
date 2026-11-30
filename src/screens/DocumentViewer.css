@@ -54,10 +54,12 @@
   overflow: hidden;
   overflow-wrap: anywhere;
 }
+/* On narrow screens the date, type and page count drop under the module chip instead of being cut short. */
 .viewer__meta {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 4px 8px;
   min-width: 0;
 }
 .viewer__chip {
@@ -213,7 +215,7 @@
   border-radius: 4px;
 }
 
-/* Page Controls (74:2609) */
+/* Page Controls (74:2609), with previous / next page buttons around "Page X of Y" */
 .viewer__controls {
   grid-column: 2;
   grid-row: 2;
@@ -221,6 +223,11 @@
   align-items: center;
   justify-content: center;
   gap: 12px;
+}
+.viewer__pager {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 .viewer__page-of,
 .viewer__zoom-level {
@@ -232,6 +239,16 @@
 .viewer__zoom-level {
   min-width: 36px;
   text-align: center;
+}
+.viewer__page-of {
+  display: inline-grid;
+  text-align: center;
+}
+.viewer__page-of > * {
+  grid-area: 1 / 1;
+}
+.viewer__page-of-max {
+  visibility: hidden;
 }
 .viewer__divider {
   width: 1px;
@@ -272,6 +289,13 @@
   opacity: 0.4;
   cursor: not-allowed;
 }
+/* The arrows are line icons in the text colour (the -/+ icons are images, tinted above). */
+.viewer__page-btn {
+  color: var(--color-text);
+}
+.viewer__page-btn--next .icon {
+  transform: scaleX(-1);
+}
 
 /* ---------- Notes Panel (44:2380) ---------- */
 .viewer-notes {
@@ -293,10 +317,12 @@
     transform: translateX(12px);
   }
 }
+/* On a phone the This page / All pages toggle drops under the title. */
 .viewer-notes__header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: 8px 10px;
   flex-shrink: 0;
 }
 .viewer-notes__title {
@@ -366,11 +392,16 @@
 .viewer-notes__input:focus-visible {
   box-shadow: none;
 }
+/* When the row runs out of room (phones), "Add note" moves to its own line, still on the right. */
 .viewer-notes__composer-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   cursor: default;
+}
+.viewer-notes__composer-actions > .btn {
+  margin-left: auto;
 }
 .viewer-notes__link {
   display: inline-flex;
@@ -620,14 +651,16 @@ button.viewer-notes__page:hover {
 /* Footer (44:2431) */
 .viewer-notes__footer {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 4px 8px;
   flex-shrink: 0;
   font-size: 12px;
   color: var(--color-text-muted);
 }
 .viewer-notes__export {
   padding: 0 4px;
+  margin-left: auto;
   margin-right: -4px;
   border-radius: 4px;
   font-size: 12px;
@@ -696,7 +729,17 @@ button.viewer-notes__page:hover {
   .viewer__panel {
     grid-template-columns: 0 minmax(0, 1fr) 0;
   }
+  /* No room for the rail: the previous / next buttons page through the document. */
   .viewer__rail {
+    display: none;
+  }
+  /* Pages and zoom share a line when they fit, else zoom goes under the pages; the gap stands in for the divider. */
+  .viewer__controls {
+    flex-wrap: wrap;
+    gap: 8px 20px;
+    padding: 0 12px;
+  }
+  .viewer__divider {
     display: none;
   }
 }

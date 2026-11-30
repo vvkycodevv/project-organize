@@ -71,9 +71,19 @@ function ViewerBody({ doc, color }: { doc: Doc; color: string }) {
     [pages, setParams],
   );
 
+  // Opening the panel with "Take notes" brings the composer into view and puts the cursor in it (below the
+  // fold on stacked layouts). Deep links, Back and Forward open it without moving the page or focus.
+  const focusComposer = useRef(false);
+  const takeComposerFocus = useCallback(() => {
+    const wanted = focusComposer.current;
+    focusComposer.current = false;
+    return wanted;
+  }, []);
+
   const toggleNotes = () => {
     // The draft stays (drafts.ts); say so, so closing the panel never looks like it threw text away.
     if (notesOpen && hasDraft(doc.id)) showToast({ text: 'Draft kept for next time' }, 4000);
+    focusComposer.current = !notesOpen;
     setParams(
       (prev) => {
         const next = new URLSearchParams(prev);
@@ -85,9 +95,22 @@ function ViewerBody({ doc, color }: { doc: Doc; color: string }) {
     );
   };
 
-  // Keyboard paging: ArrowLeft/Right and PageUp/Down (not while typing). Each press counts from the page
-  // in the address bar, which changes at once; `page` lags while route updates render, and any render in
-  // between (a page reporting its shape, say) would otherwise make fast repeats count from a stale page.
+  // One page on or back. Each step counts from the page in the address bar, which changes at once; `page`
+  // lags while route updates render, and any render in between (a page reporting its shape, say) would
+  // otherwise make fast repeats count from a stale page.
+  const stepPage = useCallback(
+    (d: number) => {
+      // Clamped the same way as `page`, so ?page=99 on 12 pages steps from the page 12 on screen.
+      const live = /[?&]page=(\d+)/.exec(window.location.hash);
+      const current = Math.min(pages, Math.max(1, (live && parseInt(live[1], 10)) || 1));
+      setPage(current + d);
+    },
+    [pages, setPage],
+  );
+  const atFirstPage = page <= 1;
+  const atLastPage = page >= pages;
+
+  // Keyboard paging: ArrowLeft/Right and PageUp/Down (not while typing).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
@@ -96,14 +119,11 @@ function ViewerBody({ doc, color }: { doc: Doc; color: string }) {
       const d = e.key === 'ArrowRight' || e.key === 'PageDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'PageUp' ? -1 : 0;
       if (!d) return;
       e.preventDefault();
-      // Clamped the same way as `page`, so ?page=99 on 12 pages steps from the page 12 on screen.
-      const live = /[?&]page=(\d+)/.exec(window.location.hash);
-      const current = Math.min(pages, Math.max(1, (live && parseInt(live[1], 10)) || 1));
-      setPage(current + d);
+      stepPage(d);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [setPage, pages]);
+  }, [stepPage]);
 
   // 100% = the page in its own shape, at most as tall as the Figma page (755; 534 wide for A4-like pages),
   // shrunk to fit the viewer on smaller windows. Slides (landscape PDF pages) fill the stage width.
@@ -243,9 +263,40 @@ function ViewerBody({ doc, color }: { doc: Doc; color: string }) {
           </div>
 
           <div className="viewer__controls">
-            <span className="viewer__page-of" aria-live="polite">
-              Page {page} of {pages}
-            </span>
+            {/* The only page control on phones, where the rail is hidden. aria-disabled, not disabled, as for zoom. */}
+            <div className="viewer__pager">
+              {pages > 1 && (
+                <button
+                  type="button"
+                  className="viewer__zoom-btn viewer__page-btn"
+                  aria-label="Previous page"
+                  aria-disabled={atFirstPage || undefined}
+                  onClick={() => !atFirstPage && stepPage(-1)}
+                >
+                  <Icon name="back" />
+                </button>
+              )}
+              {/* Sized for the longest label, so the arrows stay put under the pointer while paging. */}
+              <span className="viewer__page-of">
+                <span aria-live="polite">
+                  Page {page} of {pages}
+                </span>
+                <span className="viewer__page-of-max" aria-hidden="true">
+                  Page {pages} of {pages}
+                </span>
+              </span>
+              {pages > 1 && (
+                <button
+                  type="button"
+                  className="viewer__zoom-btn viewer__page-btn viewer__page-btn--next"
+                  aria-label="Next page"
+                  aria-disabled={atLastPage || undefined}
+                  onClick={() => !atLastPage && stepPage(1)}
+                >
+                  <Icon name="back" />
+                </button>
+              )}
+            </div>
             <span className="viewer__divider" aria-hidden="true" />
             {/* aria-disabled, not disabled: the pressed button keeps focus at 50% / 200%. */}
             <div className="viewer__zoom" role="group" aria-label="Zoom">
@@ -276,7 +327,9 @@ function ViewerBody({ doc, color }: { doc: Doc; color: string }) {
         </section>
 
         {/* Numbered pins match the markers drawn on demo pages; real files have no markers to point to. */}
-        {notesOpen && <NotesPanel doc={doc} page={page} pins={pins} showPins={!doc.hasFile} onGoToPage={setPage} />}
+        {notesOpen && (
+          <NotesPanel doc={doc} page={page} pins={pins} showPins={!doc.hasFile} onGoToPage={setPage} takeFocus={takeComposerFocus} />
+        )}
       </div>
 
       <Dialog
