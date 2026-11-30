@@ -51,10 +51,11 @@
   color: inherit;
 }
 
-/* Review Row (44:1256) */
+/* Review Row (44:1256). Fields line up along their top edge, so a message or the
+   owl's "Put in" below one field does not push the others out of line. */
 .sort-review__row {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 16px;
   min-width: 0;
   padding: 12px 16px;
@@ -96,9 +97,39 @@
   font-weight: 500;
   color: var(--color-text);
 }
+/* In a row the file name is a button, the keyboard way to show that file in the preview: a 24px line
+   centred on the 44px fields beside it, with room around the name for the focus ring. The negative
+   margins keep it in line with the File label above. */
+.sort-review__row > .sort-review__file {
+  flex-basis: 252px;
+  margin: 10px -6px;
+  padding: 0 6px;
+  line-height: 24px;
+  border-radius: var(--radius-sm);
+}
 .sort-review__module {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
   flex: 0 0 150px;
   width: 150px;
+}
+.sort-review__module > .mselect {
+  width: 100%;
+}
+/* The owl's best guess for an unsorted row, one click from filed */
+.sort-review__put {
+  min-height: 24px;
+  margin-left: -6px;
+  padding: 2px 6px;
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-primary-text, var(--color-primary));
+}
+.sort-review__put:hover {
+  text-decoration: underline;
 }
 .sort-review__date {
   display: flex;
@@ -119,7 +150,8 @@
 }
 .sort-review__error {
   font-size: 12px;
-  color: var(--danger);
+  /* --danger is under 4.5:1 on the tinted unsorted rows */
+  color: var(--danger-text);
 }
 
 /* Filing Preview (66:2481) */
@@ -156,7 +188,8 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  flex: 1 0 auto;
+  /* Rows keep their height; spare card height stays empty below the last one */
+  flex: none;
   min-height: 32px;
   min-width: 0;
   border-top: 1px solid var(--color-border);
@@ -294,6 +327,11 @@
   font-size: 24px;
   color: var(--color-text);
 }
+/* Focus lands here after the last file is filed; it is not a control, so no ring */
+.sort-review__clear-title:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
 .sort-review__clear-text {
   max-width: 480px;
   font-size: 14px;
@@ -311,6 +349,7 @@
   }
   .sort-review__row > .sort-review__file {
     flex: 1 1 100%;
+    margin-block: 0;
   }
 }
 @container review-list (max-width: 540px) {

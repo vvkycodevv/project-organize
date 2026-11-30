@@ -55,6 +55,8 @@
   --segment-on: var(--color-surface);
   --segment-on-edge: inset 0 0 0 1px var(--color-border-strong), 0 1px 2px rgba(70, 48, 24, 0.08);
   --danger: #b4473a;
+  /* Error text: 5.1:1 or more on every surface, tinted and selected rows included */
+  --danger-text: #9e3a2e;
   /* Ink on a --danger fill (destructive confirm): dark ink is only 3.2:1 on #b4473a, paper is 5.3:1.
      Use as var(--color-on-danger, var(--color-on-primary)). */
   --color-on-danger: #fffcf6;

@@ -41,6 +41,8 @@
   --segment-on: var(--color-surface-2);
   --segment-on-edge: inset 0 0 0 1px var(--color-border-strong), inset 0 1px 0 rgba(239, 230, 216, 0.06);
   --danger: #e08a7a;
+  /* Error text: 4.6:1 or more on every surface, tinted and selected rows included (--danger drops to 4:1) */
+  --danger-text: #f4a898;
 
   /* Type */
   --font-display: 'Fraunces Variable', 'Fraunces', Georgia, serif;

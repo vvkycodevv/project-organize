@@ -5,7 +5,7 @@ import { DropZone } from '../components/DropZone';
 import { fmtDate, plural } from '../lib/dates';
 import { setPageDropHandler } from '../app/dropFlow';
 import { listSummary, sortFiles, useSorting, type SortJob } from '../state/sorting';
-import { docById, moduleColor, suggestedDocs, unsortedDocs, useAppState } from '../state/store';
+import { docById, findModule, moduleColor, suggestedDocs, unsortedDocs, useAppState } from '../state/store';
 import { useCornerOwl } from '../state/ui';
 import type { AppState } from '../state/types';
 import './DropPage.css';
@@ -117,23 +117,42 @@ export function DropPage() {
 const FILED_IN_UNSORTED = 'Filed in Unsorted';
 const filedInUnsorted = (job: SortJob) => job.status === 'review' && job.message === FILED_IN_UNSORTED;
 
-function statusText(job: SortJob): string {
+/**
+ * Where a listed file is now. A file that waited for a module and was filed since (in Sort Review or the
+ * document itself) says where it went instead of still asking for review.
+ */
+function filedModule(job: SortJob, state: AppState): string | null {
+  const doc = docById(state, job.docId);
+  if (job.status === 'sorted') return doc?.module ?? job.module ?? null;
+  return job.status === 'review' ? (doc?.module ?? null) : null;
+}
+
+function statusText(job: SortJob, state: AppState): string {
   if (job.status === 'reading') return 'Reading the file…';
-  if (job.status === 'sorted') return `Sorted to ${job.module} > ${fmtDate(job.date ?? '')}`;
-  // Figma 44:1136 uses "Needs review: no module found" for every file that waits in Sort Review, guesses or not;
-  // with the Unsorted folder setting the sorter says "Filed in Unsorted" instead.
-  if (job.status === 'review') return job.message ?? 'Needs review: no module found';
+  const doc = docById(state, job.docId);
+  if (job.status === 'sorted') return `Sorted to ${doc?.module ?? job.module} > ${fmtDate(doc?.date ?? job.date ?? '')}`;
+  if (job.status === 'review' && doc?.module) return `Filed to ${doc.module} > ${fmtDate(doc.date)}`;
+  // With the Unsorted folder setting the sorter says "Filed in Unsorted".
+  if (filedInUnsorted(job)) return FILED_IN_UNSORTED;
+  if (job.status === 'review') {
+    // Say what Sort Review will offer: "no module found" only when the owl has no guess at all.
+    const top = doc?.guesses.find((g) => {
+      const m = findModule(state, g.code);
+      return !!m && !m.archived;
+    });
+    return top ? `Needs review: could be ${top.code}` : 'Needs review: no module found';
+  }
   return job.message ?? (job.status === 'error' ? "Couldn't read this file" : 'Needs review');
 }
 
-/** Sort Row (44:1109): thumbnail, file name, progress bar, status. Sorted rows open the document. */
+/** Sort Row (44:1109): thumbnail, file name, progress bar, status. Filed rows open the document. */
 function SortRow({ job, state }: { job: SortJob; state: AppState }) {
-  const sorted = job.status === 'sorted';
-  const color = sorted ? moduleColor(state, job.module) : undefined;
+  const module = filedModule(job, state);
+  const color = module ? moduleColor(state, module) : undefined;
   const kind = job.kind ?? job.fileName.split('.').pop()?.slice(0, 4).toUpperCase() ?? 'FILE';
   const pct = Math.round(Math.max(0, Math.min(1, job.progress)) * 100);
   // A filed row reads as done (muted like "Sorted to ..."); a row that waits for a module stands out.
-  const statusMod = filedInUnsorted(job) ? 'filed' : job.status;
+  const statusMod = job.status === 'review' && (module || filedInUnsorted(job)) ? 'filed' : job.status;
   // The kind label is text in the module colour: darkened to ink on paper in the light theme.
   const thumbStyle = color
     ? { color: `color-mix(in oklab, ${color} var(--module-text-mix, 100%), black)`, background: `color-mix(in srgb, ${color} 10%, transparent)` }
@@ -157,11 +176,11 @@ function SortRow({ job, state }: { job: SortJob; state: AppState }) {
       >
         <span className="drop-page__fill" style={{ '--p': `${pct}%`, background: color } as CSSProperties} />
       </span>
-      <span className={`drop-page__status drop-page__status--${statusMod}`}>{statusText(job)}</span>
+      <span className={`drop-page__status drop-page__status--${statusMod}`}>{statusText(job, state)}</span>
     </>
   );
 
-  if (sorted && job.docId && docById(state, job.docId)) {
+  if (module && docById(state, job.docId)) {
     return (
       <Link to={`/doc/${job.docId}`} className="drop-page__row drop-page__row--link">
         {body}

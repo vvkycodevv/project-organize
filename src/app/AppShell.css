@@ -101,11 +101,13 @@
   border-radius: var(--radius-2xl);
 }
 
-/* Live region that hosts the toast; stays mounted so announcements are read */
+/* Live region that hosts the toast; stays mounted so announcements are read.
+   Fixed, so it is the toast's stacking context: its own z-index keeps the toast above the corner owl (30). */
 .toast-region {
   position: fixed;
   left: 0;
   bottom: 0;
+  z-index: 55;
   width: 0;
   height: 0;
 }
@@ -197,6 +199,19 @@
 .toast:focus-within .toast__close {
   opacity: 1;
   transform: none;
+}
+/* Touch screens have no hover: Dismiss is always there, since a toast with an action stays until used */
+@media (hover: none) {
+  .toast__close {
+    opacity: 1;
+    transform: none;
+  }
+}
+/* Phones: the toast spans the width, so it sits above the corner owl instead of on it */
+@media (max-width: 600px) {
+  .corner-owl ~ .toast-region .toast {
+    bottom: 140px;
+  }
 }
 
 .skip-link {

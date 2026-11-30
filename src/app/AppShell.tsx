@@ -90,11 +90,51 @@ export function AppShell() {
 }
 
 const TOAST_EXIT_MS = 160;
+/** Moves keyboard focus to the toast from anywhere, as in common toast libraries (Radix uses F8). */
+const TOAST_KEY = 'F8';
 
 /** The live region stays mounted so screen readers announce each new toast. */
 function ToastHost() {
   const { toast: current } = useUi();
   const navigate = useNavigate();
+  const { pathname } = useLocation();
+  const toastRef = useRef<HTMLDivElement>(null);
+  // Where focus was before F8 moved it into the toast; it goes back there when the toast closes.
+  const returnTo = useRef<HTMLElement | null>(null);
+
+  // A toast without a countdown belongs to the screen it was shown on.
+  const shownOn = useRef<{ id: number; path: string } | null>(null);
+  useEffect(() => {
+    if (!current) return;
+    if (shownOn.current?.id !== current.id) shownOn.current = { id: current.id, path: pathname };
+    else if (current.sticky && shownOn.current.path !== pathname) hideToast();
+  }, [current, pathname]);
+
+  useEffect(() => {
+    if (!current) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== TOAST_KEY || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      const box = toastRef.current;
+      const target = box?.querySelector<HTMLElement>('.toast__action') ?? box?.querySelector<HTMLElement>('.toast__close');
+      if (!box || !target) return;
+      e.preventDefault();
+      if (!box.contains(document.activeElement)) returnTo.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      target.focus();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [current]);
+
+  /** Close the toast; focus inside it goes back to where it came from instead of dropping to the page. */
+  const close = () => {
+    if (toastRef.current?.contains(document.activeElement)) {
+      const back = returnTo.current;
+      (back?.isConnected ? back : document.getElementById('main'))?.focus({ preventScroll: true });
+    }
+    returnTo.current = null;
+    hideToast();
+  };
+
   // Keep the last toast on screen briefly after it is dismissed so it can fade out.
   const [leaving, setLeaving] = useState<Toast | null>(null);
   const lastRef = useRef<Toast | null>(null);
@@ -112,6 +152,7 @@ function ToastHost() {
     <div className="toast-region" role="status" aria-live="polite">
       {toast && (
         <div
+          ref={isLeaving ? undefined : toastRef}
           className={`toast${isLeaving ? ' toast--leaving' : ''}`}
           key={toast.id}
           inert={isLeaving}
@@ -119,21 +160,36 @@ function ToastHost() {
           onPointerLeave={resumeToast}
           onFocus={pauseToast}
           onBlur={resumeToast}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') {
+              e.stopPropagation();
+              close();
+            }
+          }}
         >
           <span className="toast__text">{toast.text}</span>
+          {toast.sticky && <span className="visually-hidden"> Press {TOAST_KEY} to reach it.</span>}
           {toast.actionLabel && toast.actionTo && (
             <button
               type="button"
               className="toast__action"
+              aria-keyshortcuts={TOAST_KEY}
               onClick={() => {
-                hideToast();
-                navigate(toast.actionTo!);
+                const to = toast.actionTo!;
+                close();
+                navigate(to);
               }}
             >
               {toast.actionLabel}
             </button>
           )}
-          <button type="button" className="toast__close" aria-label="Dismiss" onClick={hideToast}>
+          <button
+            type="button"
+            className="toast__close"
+            aria-label="Dismiss"
+            aria-keyshortcuts={toast.actionLabel && toast.actionTo ? undefined : TOAST_KEY}
+            onClick={close}
+          >
             <Icon name="close" size={12} />
           </button>
         </div>

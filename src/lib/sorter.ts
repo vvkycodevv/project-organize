@@ -3,8 +3,8 @@
  * Signals: module code in the file name, code or module name in the text,
  * topic keywords, and words from documents already filed in each module.
  */
-import type { Doc, FileKind, Module, ModuleGuess, Settings } from '../state/types';
-import { fmtDate, parseDisplayDate, semesterWeek, toISO, weekStart } from './dates';
+import type { DateSource, Doc, FileKind, Module, ModuleGuess, Settings } from '../state/types';
+import { addDays, fmtDate, mondayOf, parseDisplayDate, semesterWeek, toISO, weekStart } from './dates';
 import type { Extracted } from './extract';
 
 export interface SortContext {
@@ -18,6 +18,8 @@ export interface SortDecision {
   module: string | null; // auto-filed module, or null when unsure
   guesses: ModuleGuess[]; // display percentages, best first
   date: string;
+  /** Where the date came from; 'drop' means the owl found none and used the drop day. */
+  dateSource: DateSource;
   title: string;
   reason: string;
   firstText: string;
@@ -100,56 +102,91 @@ function scoreModule(m: Module, tokens: string[], text: string, docs: Doc[]): { 
   return { score: Math.min(1, score), signals: { codeInName, codeInText, nameInText, keywords } };
 }
 
-const WEEK_RE = /(?:^|[^a-z])(?:w|wk|week|sw|kw)[ _-]?0?(\d{1,2})(?!\d)/i;
+// Semester week or lecture number. "KW" is a calendar week (Kalenderwoche), handled on its own.
+const WEEK_RE = /(?:^|[^a-z])(?:w|wk|week|sw)[ _-]?0?(\d{1,2})(?!\d)/i;
 const LECTURE_RE = /(?:^|[^a-z])(?:l|lec|lecture|vl)[ _-]?0?(\d{1,2})(?!\d)/i;
+const CALENDAR_WEEK_RE = /(?:^|[^a-z])kw[ _-]?0?(\d{1,2})(?!\d)/i;
+const ISO_DATE_RE = /(20\d{2})[-_.](\d{2})[-_.](\d{2})/g;
+const CH_DATE_RE = /(\d{1,2})[./](\d{1,2})[./](20\d{2})/g;
 
+/** The first real date written in the text; impossible ones (30 February, month 13) are skipped. */
 function findExplicitDate(s: string): string | null {
-  const iso = s.match(/(20\d{2})[-_.](\d{2})[-_.](\d{2})/);
-  if (iso) return toISO(new Date(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3])));
-  const ch = s.match(/(\d{1,2})[./](\d{1,2})[./](20\d{2})/);
-  if (ch) return parseDisplayDate(`${ch[1]}/${ch[2]}/${ch[3]}`);
+  for (const m of s.matchAll(ISO_DATE_RE)) {
+    const iso = parseDisplayDate(`${m[3]}/${m[2]}/${m[1]}`);
+    if (iso) return iso;
+  }
+  for (const m of s.matchAll(CH_DATE_RE)) {
+    const iso = parseDisplayDate(`${m[1]}/${m[2]}/${m[3]}`);
+    if (iso) return iso;
+  }
   return null;
 }
 
-function decideDate(fileName: string, ex: Extracted, file: File, ctx: SortContext): { date: string; why: string } {
+/** Monday of ISO calendar week n of a year, or null when that year has no such week. */
+function isoWeekMonday(year: number, n: number): string | null {
+  if (n < 1 || n > 53) return null;
+  const monday = addDays(mondayOf(`${year}-01-04`), (n - 1) * 7);
+  // Week 53 only exists in some years: its Thursday must still fall in that year.
+  return addDays(monday, 3).startsWith(`${year}-`) ? monday : null;
+}
+
+function decideDate(fileName: string, ex: Extracted, file: File, ctx: SortContext): { date: string; why: string; source: DateSource } {
   const { settings, today } = ctx;
   if (settings.dateFrom === 'file') {
-    return { date: toISO(new Date(file.lastModified || Date.now())), why: 'using the file date' };
+    return { date: toISO(new Date(file.lastModified || Date.now())), why: 'using the file date', source: 'file' };
   }
   const head = `${fileName} ${ex.heading ?? ''}`;
   const explicit = findExplicitDate(head) ?? findExplicitDate(ex.pages[0]?.slice(0, 400) ?? '');
-  if (explicit) return { date: explicit, why: `dated ${fmtDate(explicit)}` };
+  if (explicit) return { date: explicit, why: `dated ${fmtDate(explicit)}`, source: 'explicit' };
 
-  const wk = head.match(WEEK_RE) ?? head.match(LECTURE_RE);
-  if (wk && settings.semesterStart) {
-    const n = Number(wk[1]);
-    if (n >= 1 && n <= settings.semesterWeeks + 2) {
-      const date = semesterWeek(today, settings.semesterStart) === n ? today : weekStart(n, settings.semesterStart);
-      return { date, why: `it's from week ${n}` };
+  if (settings.semesterStart) {
+    const weeks = settings.semesterWeeks || 14;
+    // A week inside the semester: today when it is the current week, else that week's Monday.
+    const inWeek = (week: number) => (semesterWeek(today, settings.semesterStart) === week ? today : weekStart(week, settings.semesterStart));
+    const wk = head.match(WEEK_RE) ?? head.match(LECTURE_RE);
+    if (wk) {
+      const n = Number(wk[1]);
+      if (n >= 1 && n <= weeks) return { date: inWeek(n), why: `it's from week ${n}`, source: 'week' };
+    }
+    const kw = head.match(CALENDAR_WEEK_RE);
+    if (kw) {
+      const n = Number(kw[1]);
+      const startYear = Number(settings.semesterStart.slice(0, 4));
+      // A semester can run over New Year, so KW 2 may belong to the year after the start.
+      for (const year of [startYear, startYear + 1]) {
+        const monday = isoWeekMonday(year, n);
+        if (!monday) continue;
+        const week = semesterWeek(monday, settings.semesterStart);
+        if (week >= 1 && week <= weeks) return { date: inWeek(week), why: `it's from calendar week ${n}`, source: 'week' };
+      }
     }
   }
-  return { date: today, why: `dropped on ${fmtDate(today)}` };
+  return { date: today, why: `dropped on ${fmtDate(today)}`, source: 'drop' };
 }
 
 function titleFromFileName(fileName: string, modules: Module[]): string {
   const base = fileName.replace(/\.[^.]+$/, '');
   const codes = modules.map((m) => m.code.toUpperCase());
   const parts: string[] = [];
-  for (const raw of base.replace(/\(\d+\)/g, ' ').split(/[_\s-]+/)) {
+  // The date has its own place in Module > Date > Title, so it is left out of the title.
+  const words = base.replace(/\(\d+\)/g, ' ').replace(ISO_DATE_RE, ' ').replace(CH_DATE_RE, ' ');
+  for (const raw of words.split(/[_\s-]+/)) {
     if (!raw) continue;
     if (codes.some((c) => new RegExp(`^${escape(c)}\\d{0,2}$`, 'i').test(raw))) continue;
     if (/^v\d+$/i.test(raw) || /^(final|copy|kopie)$/i.test(raw)) continue;
-    let m = raw.match(/^(?:w|wk|week|sw|kw)0?(\d{1,2})$/i);
+    let m = raw.match(/^(?:w|wk|week|sw)0?(\d{1,2})$/i);
     if (m) { parts.push(`Week ${Number(m[1])}`); continue; }
+    m = raw.match(/^kw0?(\d{1,2})$/i);
+    if (m) { parts.push(`KW ${Number(m[1])}`); continue; }
     m = raw.match(/^(?:l|lec|vl)0?(\d{1,2})$/i);
     if (m) { parts.push(`Lecture ${Number(m[1])}`); continue; }
     m = raw.match(/^(?:ex|ue)0?(\d{1,2})$/i);
     if (m) { parts.push(`Exercise Sheet ${Number(m[1])}`); continue; }
     parts.push(raw.replace(/([a-z])([A-Z])/g, '$1 $2'));
   }
-  const words = parts.join(' ').split(' ').filter(Boolean);
-  if (!words.length || !words.some((w) => /[a-zA-Z]{3}/.test(w))) return base;
-  return words.map((w) => (/^[a-z]/.test(w) && w.length > 2 ? w[0].toUpperCase() + w.slice(1) : w)).join(' ');
+  const title = parts.join(' ').split(' ').filter(Boolean);
+  if (!title.length || !title.some((w) => /[a-zA-Z]{3}/.test(w))) return base;
+  return title.map((w) => (/^[a-z]/.test(w) && w.length > 2 ? w[0].toUpperCase() + w.slice(1) : w)).join(' ');
 }
 
 function cleanHeading(h: string, modules: Module[]): string {
@@ -171,6 +208,72 @@ function cleanHeading(h: string, modules: Module[]): string {
   return t[0].toUpperCase() + t.slice(1);
 }
 
+/** A Markdown line as plain text: no heading, list or quote marker, emphasis, code ticks or link syntax. */
+export function plainMarkdownLine(line: string): string {
+  return line
+    .replace(/^\s*(?:#{1,6}|>|[-*+]|\d+[.)])\s+/, '')
+    .replace(/\s+#+\s*$/, '')
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/(\*\*|\*)(\S(?:.*?\S)?)\1/g, '$2')
+    // Underscores only mark emphasis at word edges, so snake_case names stay as they are.
+    .replace(/(?<!\w)(__|_)(\S(?:.*?\S)?)\1(?!\w)/g, '$2')
+    .replace(/`([^`]+)`/g, '$1')
+    .trim();
+}
+
+/** Text that can stand as a title: like extract.ts, 3 to 90 characters with a word of three letters. */
+function sensibleTitle(s: string | null | undefined): string | null {
+  const t = (s ?? '').replace(/\s+/g, ' ').trim().replace(/[:.]$/, '');
+  return t.length >= 3 && t.length <= 90 && /\p{L}{3}/u.test(t) ? t : null;
+}
+
+/**
+ * The lines of a Markdown file a person wrote as text, without code blocks, front matter, tables, rules,
+ * HTML or image lines, plus the first "#" heading and the front matter title among them.
+ */
+function markdownProse(pages: string[]): { heading: string | null; frontTitle: string | null; lines: string[] } {
+  const all = pages.join('\n').split('\n');
+  let heading: string | null = null;
+  let frontTitle: string | null = null;
+  const lines: string[] = [];
+  let fence: string | null = null;
+  let i = 0;
+  if (/^---\s*$/.test(all[0] ?? '')) {
+    // Front matter: skipped, apart from its title.
+    for (i = 1; i < all.length && !/^(---|\.\.\.)\s*$/.test(all[i]); i++) {
+      const m = all[i].match(/^title:\s*["']?(.*?)["']?\s*$/i);
+      if (m && !frontTitle) frontTitle = m[1];
+    }
+    i++;
+  }
+  for (; i < all.length; i++) {
+    const line = all[i];
+    const open = line.match(/^\s*(`{3,}|~{3,})/);
+    if (fence) {
+      if (open && open[1][0] === fence[0] && open[1].length >= fence.length && !line.trim().slice(open[1].length).trim()) fence = null;
+      continue;
+    }
+    if (open) {
+      fence = open[1];
+      continue;
+    }
+    if (!line.trim()) continue;
+    if (/^\s*\|/.test(line) || (/^[\s|:-]+$/.test(line) && line.includes('|'))) continue; // table rows
+    if (/^\s*([-*_=])(\s*\1){2,}\s*$/.test(line)) continue; // rules and setext underlines
+    if (/^\s*</.test(line)) continue; // HTML and comments
+    if (/^\s*\[?!\[[^\]]*\]\([^)]*\)\]?(\([^)]*\))?\s*$/.test(line)) continue; // an image or badge alone
+    const text = plainMarkdownLine(line);
+    if (!text) continue;
+    if (!heading && /^\s*#{1,6}\s+\S/.test(line)) heading = text;
+    lines.push(text);
+  }
+  return { heading, frontTitle, lines };
+}
+
+function joinCodes(codes: string[]): string {
+  return codes.length > 1 ? `${codes.slice(0, -1).join(', ')} and ${codes[codes.length - 1]}` : codes[0];
+}
+
 export function decide(file: File, ex: Extracted, ctx: SortContext): SortDecision {
   const modules = ctx.modules.filter((m) => !m.archived);
   const tokens = nameTokens(file.name);
@@ -181,22 +284,30 @@ export function decide(file: File, ex: Extracted, ctx: SortContext): SortDecisio
     .filter((s) => s.score > 0.05)
     .sort((a, b) => b.score - a.score);
 
-  const total = scored.reduce((a, s) => a + s.score, 0) + 0.1;
+  // Shares of at least a whole: one weak hint stays a weak percentage instead of reading as "82%".
+  const total = Math.max(1, scored.reduce((a, s) => a + s.score, 0)) + 0.1;
   const guesses: ModuleGuess[] = scored.slice(0, 3).map((s) => ({ code: s.m.code, score: Math.round((s.score / total) * 100) / 100 }));
 
   const best = scored[0];
   const second = scored[1]?.score ?? 0;
   const confident = !!best && best.score >= AUTO_THRESHOLD && best.score - second >= AUTO_MARGIN;
 
-  const { date, why: dateWhy } = decideDate(file.name, ex, file, ctx);
+  const { date, why: dateWhy, source: dateSource } = decideDate(file.name, ex, file, ctx);
 
-  const best0 = scored[0];
-  const sure = !!best0 && best0.score >= AUTO_THRESHOLD && best0.score - (scored[1]?.score ?? 0) >= AUTO_MARGIN;
-  const heading = ctx.settings.titleFrom === 'heading' && ex.heading ? cleanHeading(ex.heading, modules) : null;
-  // Unplaced files keep their file name (Figma 2.7: "scan_0045") so two drops never look like duplicates.
-  const title = sure ? (heading ?? titleFromFileName(file.name, modules)) : file.name.replace(/\.[^.]+$/, '');
+  // Settings > "Title comes from" decides for every file, placed or not; Sort Review shows the file name beside it.
+  // Markdown is read again here, so a code fence, front matter or a table row never becomes the title.
+  const md = ex.kind === 'MD' ? markdownProse(ex.pages) : null;
+  const rawHeading = md ? (sensibleTitle(md.heading) ?? sensibleTitle(md.frontTitle) ?? sensibleTitle(md.lines[0])) : ex.heading;
+  const heading = ctx.settings.titleFrom === 'heading' && rawHeading ? sensibleTitle(cleanHeading(rawHeading, modules)) : null;
+  const title = heading ?? titleFromFileName(file.name, modules);
 
-  const firstText = (ex.pages.find((p) => p.trim()) ?? '').split('\n').find((l) => l.trim().length > 3)?.trim().slice(0, 120) ?? '';
+  const page1 = ex.pages.find((p) => p.trim()) ?? '';
+  const rawLines = page1.split('\n').map((l) => l.trim());
+  // Markdown: the first line of prose, else the first line of code (never a fence marker).
+  const firstLine = md
+    ? (markdownProse([page1]).lines.find((l) => l.length > 3) ?? rawLines.find((l) => l.length > 3 && !/^(`{3,}|~{3,}|---)/.test(l)))
+    : rawLines.find((l) => l.length > 3);
+  const firstText = firstLine?.slice(0, 120) ?? '';
 
   let reason: string;
   if (best && confident) {
@@ -211,12 +322,22 @@ export function decide(file: File, ex: Extracted, ctx: SortContext): SortDecisio
     const sentence = `${bits.join(' and ') || `it looks like ${best.m.name}`}, so it went to ${code} (${dateWhy}).`;
     reason = sentence[0].toUpperCase() + sentence.slice(1);
   } else if (best) {
-    reason = `No module code in the file name. The text hints at ${best.m.name}, but I'd rather you check.`;
+    const named = scored.filter((s) => s.signals.codeInName);
+    if (named.length > 1) {
+      reason = `The file name mentions ${joinCodes(named.map((s) => s.m.code))}. Which one is it?`;
+    } else if (named.length === 1) {
+      const other = scored.find((s) => s !== named[0]);
+      reason = other
+        ? `The file name says ${named[0].m.code}, but the text also fits ${other.m.name}, so I'd rather you check.`
+        : `The file name says ${named[0].m.code}, but I'd rather you check.`;
+    } else {
+      reason = `No module code in the file name. The text hints at ${best.m.name}, but I'd rather you check.`;
+    }
   } else {
-    reason = 'No module code in the file name and nothing I recognised inside';
+    reason = 'No module code in the file name and nothing I recognised inside.';
   }
 
-  return { module: confident ? best!.m.code : null, guesses, date, title, reason, firstText };
+  return { module: confident ? best!.m.code : null, guesses, date, dateSource, title, reason, firstText };
 }
 
 export function kindLabel(kind: FileKind, ex?: Extracted): string {
