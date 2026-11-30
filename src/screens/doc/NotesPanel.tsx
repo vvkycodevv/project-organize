@@ -49,6 +49,20 @@ function pageSelection(): string {
   return sel.toString();
 }
 
+/** True when all of `el` shows: inside the window and inside every box around it that clips (the page's scroller). */
+function fullyInView(el: HTMLElement): boolean {
+  const box = el.getBoundingClientRect();
+  let top = 0;
+  let bottom = window.innerHeight;
+  for (let p = el.parentElement; p; p = p.parentElement) {
+    if (getComputedStyle(p).overflowY === 'visible') continue;
+    const clip = p.getBoundingClientRect();
+    top = Math.max(top, clip.top);
+    bottom = Math.min(bottom, clip.bottom);
+  }
+  return box.top >= top - 1 && box.bottom <= bottom + 1;
+}
+
 /** Notes Panel from 2.11 Document Notes (44:2380) and its empty state 2.11e (46:2411). Styles: DocumentViewer.css. */
 export function NotesPanel({
   doc,
@@ -76,7 +90,7 @@ export function NotesPanel({
   const [quoteEditing, setQuoteEditing] = useState(saved.quoteEditing);
   const [editing, setEditing] = useState(saved.editing && doc.notes.some((n) => n.id === saved.editing?.id) ? saved.editing : null);
   const selectionRef = useRef('');
-  const panelRef = useRef<HTMLElement>(null);
+  const composerRef = useRef<HTMLDivElement>(null);
   const draftRef = useRef<HTMLTextAreaElement>(null);
   const editRef = useRef<HTMLTextAreaElement>(null);
   // Counts the student's Edit choices: each one puts focus in the note's text box with the cursor after the text,
@@ -86,8 +100,10 @@ export function NotesPanel({
 
   useEffect(() => {
     if (!takeFocus()) return;
-    // Stacked under the viewer (narrower windows) the panel opens below the fold.
-    panelRef.current?.scrollIntoView({ block: 'nearest' });
+    // Stacked under the viewer (narrower windows) the panel opens below the fold: bring the composer up. Beside the
+    // viewer it is already in view, and the page stays where it is, header and all.
+    const composer = composerRef.current;
+    if (composer && !fullyInView(composer)) composer.scrollIntoView({ block: 'nearest' });
     draftRef.current?.focus({ preventScroll: true });
   }, [takeFocus]);
 
@@ -180,7 +196,7 @@ export function NotesPanel({
   };
 
   return (
-    <aside className="viewer-notes" aria-labelledby="viewer-notes-title" ref={panelRef}>
+    <aside className="viewer-notes" aria-labelledby="viewer-notes-title">
       <div className="viewer-notes__header">
         <h2 id="viewer-notes-title" className="viewer-notes__title">
           Notes
@@ -203,7 +219,7 @@ export function NotesPanel({
         />
       </div>
 
-      <div className="viewer-notes__composer" onClick={(e) => e.target === e.currentTarget && draftRef.current?.focus()}>
+      <div className="viewer-notes__composer" ref={composerRef} onClick={(e) => e.target === e.currentTarget && draftRef.current?.focus()}>
         <label htmlFor={draftId} className="visually-hidden">
           Note about page {notePage}
         </label>

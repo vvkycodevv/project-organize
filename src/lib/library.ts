@@ -280,9 +280,13 @@ export async function writeNotesToLibrary(doc: Doc, markdown: string): Promise<b
 }
 
 /**
- * Where a document's file is in the library folder now (the path parts inside it), or null when it is not
- * there. Read only. It waits for folder writes already queued, so a move that was just made is seen.
+ * Where a document's file is in the library folder now (the path parts inside it, or null when it is not there),
+ * and whether that is where the document belongs now ("Title (2).pdf" included). Read only. It waits for folder
+ * writes already queued, so a move that was just made is seen.
  */
-export function libraryPathOf(docId: string): Promise<string[] | null> {
-  return serial(async () => ((await getMeta<PathMap>(PATHS_KEY).catch(() => undefined)) ?? {})[docId] ?? null);
+export function libraryPathOf(doc: Pick<Doc, 'id' | 'module' | 'date' | 'title' | 'kind'>): Promise<{ path: string[] | null; current: boolean }> {
+  return serial(async () => {
+    const path = ((await getMeta<PathMap>(PATHS_KEY).catch(() => undefined)) ?? {})[doc.id] ?? null;
+    return { path, current: isCurrent(path ?? undefined, libraryPath(doc)) };
+  });
 }

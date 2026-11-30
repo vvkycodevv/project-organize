@@ -6,16 +6,20 @@ import { DocPreview, forgetPreview } from '../components/DocPreview';
 import { Field, Input } from '../components/Input';
 import { ModuleSelect } from '../components/ModuleSelect';
 import { APP_NAME } from '../config';
-import { dateError, fmtDate, fmtSize, parseDisplayDate, plural, semesterWeek } from '../lib/dates';
+import { dateError, fmtDate, fmtSize, parseDisplayDate, plural } from '../lib/dates';
 import { libraryPath, libraryPathOf, writeToLibrary } from '../lib/library';
 import { actions, activeModules, DEFAULT_SETTINGS, docById, findModule, getState, moduleColor, useAppState } from '../state/store';
 import type { AppState, Doc } from '../state/types';
 import { showToast, useCornerOwl } from '../state/ui';
 import { latestNote } from './doc/notes';
+import { reasonForDate, shownReason } from './doc/reason';
 import { DocMenu, DocNotFound, useDocScreen, whenDocScreensClosed } from './doc/shared';
 import './DocumentDetails.css';
 
 const MODULE_FIELD_ID = 'details-module';
+
+/** Where the folder's records put the file, and whether that is where the document belongs now. */
+type StoredPath = Awaited<ReturnType<typeof libraryPathOf>>;
 
 /** A stored module colour as text: unchanged in the dark theme, darkened to ink on paper in light (--module-text-mix). */
 const inkOf = (color: string) => `color-mix(in oklab, ${color} var(--module-text-mix, 100%), black)`;
@@ -44,25 +48,6 @@ const stemOf = (v: string) =>
     .replace(/\.[A-Za-z0-9]{1,6}$/, '')
     .replace(/^\.+|\.+$/g, '')
     .trim();
-
-/**
- * The date part the owl adds to its reason: "(dated 10/11/2026)", "(it's from week 9)", "(it's from calendar
- * week 45)", "(dropped on …)", "(using the file date)", or "on 03/11/2026" in the demo library.
- */
-const DATE_CLAUSE =
-  / (?:\((?:dated|dropped on) (\d\d\/\d\d\/\d{4})\)|\(it's from (calendar )?week (\d+)\)|\(using the file date\)|on (\d\d\/\d\d\/\d{4}))\.$/;
-
-/**
- * The reason as shown. A date or semester week it gives that no longer fits the document's date (the date was
- * set by hand since, here or in Sort Review) is left out, so the card never shows two different dates.
- */
-const shownReason = (doc: Doc, semesterStart: string) =>
-  doc.reason.replace(DATE_CLAUSE, (clause, dated?: string, calendar?: string, week?: string, on?: string) => {
-    const said = dated ?? on;
-    if (said) return said === fmtDate(doc.date) ? clause : '.';
-    if (week && !calendar && semesterStart) return semesterWeek(doc.date, semesterStart) === Number(week) ? clause : '.';
-    return clause;
-  });
 
 /** A module a document can be filed in: one that exists, and is not archived unless it is the document's own. */
 function canFileIn(s: AppState, code: string | null, own: string | null): code is string {
@@ -117,21 +102,50 @@ function DetailsBody({ doc, state }: { doc: Doc; state: AppState }) {
   const formTitle = title.trim() || doc.title;
   const formPath = libraryPath({ module, date: isoDate ?? doc.date, title: formTitle, kind: doc.kind });
   const moving = formPath.join('/') !== libraryPath(doc).join('/');
-  const [stored, setStored] = useState<string[] | null | undefined>(undefined);
+  const [stored, setStored] = useState<StoredPath | undefined>(undefined);
+  const { id: docId, module: docModule, date: docDate, title: docTitle, kind: docKind, hasFile } = doc;
   useEffect(() => {
-    if (!folder) return;
+    if (!folder || !hasFile) return;
     let live = true;
-    void libraryPathOf(doc.id).then((path) => live && setStored(path));
+    let timer = 0;
+    let tries = 0;
+    let latest = 0;
+    const read = () => {
+      const mine = ++latest;
+      void libraryPathOf({ id: docId, module: docModule, date: docDate, title: docTitle, kind: docKind }).then((found) => {
+        if (!live || mine !== latest) return;
+        setStored(found);
+        // Not where the document belongs yet: the move is still being written, maybe by another tab that saved it.
+        // Look again a little later (0.25 s, then up to 4 s), and whenever the student comes back to this tab.
+        if (!found.current && tries < 5) timer = window.setTimeout(read, 250 * 2 ** tries++);
+      });
+    };
+    const readAgain = () => {
+      if (document.visibilityState !== 'visible') return;
+      window.clearTimeout(timer);
+      tries = 0;
+      read();
+    };
+    read();
+    window.addEventListener('focus', readAgain);
+    document.addEventListener('visibilitychange', readAgain);
     return () => {
       live = false;
+      window.clearTimeout(timer);
+      window.removeEventListener('focus', readAgain);
+      document.removeEventListener('visibilitychange', readAgain);
     };
-  }, [folder, doc.id, doc.module, doc.date, doc.title, doc.kind]);
+  }, [folder, hasFile, docId, docModule, docDate, docTitle, docKind]);
+  // Demo documents have no file: they stand where the sample folder keeps them (filed documents, and unsorted ones
+  // when Settings sends those to an Unsorted folder), as Settings and Sort Review describe it.
+  const where: StoredPath | undefined = hasFile
+    ? stored
+    : { path: doc.module || state.settings.unplaceable === 'folder' ? libraryPath(doc) : null, current: true };
   const inFolder = (parts: string[]) => `${folder} / ${parts.join(' / ')}`;
   let location: string;
   if (!folder) location = `${module ?? 'Unsorted'} > ${fmtDate(isoDate ?? doc.date)} > ${formTitle}`;
-  else if (!doc.hasFile) location = 'Not in the folder';
-  else if (moving) location = `${stored ? 'Will move to' : 'Will be saved to'} ${inFolder(formPath)}`;
-  else location = stored === undefined ? '' : stored ? inFolder(stored) : 'Not in the folder yet';
+  else if (moving) location = `${where?.path ? 'Will move to' : 'Will be saved to'} ${inFolder(formPath)}`;
+  else location = where === undefined ? '' : where.path ? inFolder(where.path) : 'Not in the folder yet';
 
   const color = moduleColor(state, doc.module);
   const latest = latestNote(doc);
@@ -161,12 +175,12 @@ function DetailsBody({ doc, state }: { doc: Doc; state: AppState }) {
     // The owl's reason explains its own choice: a new module makes it "You filed it in …", and a new date
     // drops the date it gave ("…, so it went to ITPRB (dated 10/11/2026).").
     if (patch.module !== undefined) patch.reason = '';
-    else if (patch.date) patch.reason = doc.reason.replace(DATE_CLAUSE, '.');
+    else if (patch.date) patch.reason = reasonForDate(doc, patch.date);
     const changed = Object.keys(patch).length > 0;
     if (changed || !doc.confirmed) actions.updateDoc(doc.id, { ...patch, confirmed: true });
-    // The folder gets the change, or the file when it is not there yet; an unchanged file is not copied again.
+    // The folder gets the change, or the file when it is not where it belongs yet; an unchanged file is not copied again.
     const updated = docById(getState(), doc.id);
-    if (updated && (changed || !doc.confirmed || (folder && !stored))) void writeToLibrary(updated);
+    if (updated && (changed || !doc.confirmed || (folder && !stored?.current))) void writeToLibrary(updated);
     const now = docById(getState(), doc.id) ?? doc;
     showToast({ text: `Saved to ${now.module} > ${fmtDate(now.date)} > ${now.title}` }, 4000);
     // Back to the viewer it was opened from (keeps its page / notes panel), so "< Back" there

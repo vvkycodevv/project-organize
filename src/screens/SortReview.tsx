@@ -8,6 +8,7 @@ import { Owl } from '../components/Owl/Owl';
 import { DATE_FORMAT_HINT, fmtDate, parseDisplayDate, plural, readDate } from '../lib/dates';
 import { writeToLibrary } from '../lib/library';
 import { kindLabel, plainMarkdownLine } from '../lib/sorter';
+import { reasonForDate } from './doc/reason';
 import { useSorting, type SortJob } from '../state/sorting';
 import { actions, findModule, moduleColor, suggestedDocs, unsortedDocs, useAppState, DEFAULT_SETTINGS } from '../state/store';
 import { showToast, useCornerOwl } from '../state/ui';
@@ -155,7 +156,7 @@ export function SortReview() {
   const store = (doc: Doc, values: Values) => {
     // The owl's reason no longer applies once the student chose the module ("You filed it in …").
     if (!doc.module) actions.updateDoc(doc.id, { ...values, confirmed: true, isNew: true, reason: '' });
-    else actions.confirmDoc(doc.id, values.module !== doc.module ? { ...values, reason: '' } : values);
+    else actions.confirmDoc(doc.id, values.module !== doc.module ? { ...values, reason: '' } : { ...values, reason: reasonForDate(doc, values.date) });
     void writeToLibrary({ ...doc, ...values, confirmed: true });
   };
 
@@ -225,7 +226,7 @@ export function SortReview() {
     const patches: Record<string, Partial<Doc>> = {};
     for (const doc of filed.filter((d) => d.module)) {
       const values = resolve(doc)!;
-      patches[doc.id] = values.module !== doc.module ? { ...values, reason: '' } : values;
+      patches[doc.id] = values.module !== doc.module ? { ...values, reason: '' } : { ...values, reason: reasonForDate(doc, values.date) };
     }
     actions.confirmAll(patches);
     for (const doc of filed) {
