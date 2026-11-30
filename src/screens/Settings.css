@@ -105,10 +105,60 @@
 .settings__row-action:hover {
   color: var(--color-text);
 }
-.settings__module--archived .settings__dot,
-.settings__module--archived .settings__code,
-.settings__module--archived .settings__name {
+/* Archived: said in words (a tag) and a muted name, both 4.5:1+; only the decorative dot fades */
+.settings__module--archived .settings__dot {
   opacity: 0.45;
+}
+.settings__module--archived .settings__name {
+  color: var(--color-text-muted);
+}
+.settings__tag {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 0 7px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-pill);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 18px;
+  color: var(--color-text-muted);
+  white-space: nowrap;
+  vertical-align: 1px;
+}
+/* A narrow card (phones, and the card in a 2 or 3 column grid near its smallest): the name gets
+   the first line beside the code, and Edit / Archive move to a second line under it. */
+.settings__modules {
+  container: modules / inline-size;
+}
+@container modules (max-width: 319px) {
+  .settings__module:not(.settings__module--editing) {
+    display: grid;
+    grid-template-columns: 12px minmax(48px, auto) auto auto minmax(0, 1fr);
+    gap: 6px 12px;
+  }
+  .settings__module:not(.settings__module--editing) .settings__name {
+    grid-column: 3 / -1;
+  }
+  .settings__name + .settings__row-action {
+    grid-area: 2 / 3;
+    justify-self: start;
+  }
+  .settings__row-action + .settings__row-action {
+    grid-area: 2 / 4;
+    justify-self: start;
+  }
+  .settings__tag {
+    display: block;
+    width: fit-content;
+    margin: 4px 0 0;
+  }
+  /* The editor puts the code field under the name, so the name field keeps a usable width. */
+  .settings__modules .settings__editor {
+    grid-template-columns: 16px minmax(0, 1fr);
+  }
+  .settings__modules .settings__editor-code {
+    grid-column: 2;
+  }
 }
 
 .settings__add {
@@ -218,6 +268,11 @@
 .settings__hint {
   font-size: 13px;
   color: var(--color-text-muted);
+  overflow-wrap: anywhere;
+}
+.settings__copying {
+  color: var(--color-text);
+  font-variant-numeric: tabular-nums;
 }
 .settings__group {
   display: flex;

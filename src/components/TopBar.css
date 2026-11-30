@@ -99,6 +99,13 @@
 .topbar__search:hover {
   border-color: var(--color-field-border-hover);
 }
+/* On #/search: a primary edge, like the selected search result card */
+.topbar__search--on,
+.topbar__search--on:hover {
+  border-color: var(--color-primary-border);
+  box-shadow: inset 0 0 0 0.5px var(--color-primary-border);
+  color: var(--color-text);
+}
 .topbar__search img {
   flex-shrink: 0;
 }

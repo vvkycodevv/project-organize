@@ -14,6 +14,7 @@ function currentFor(path: string): TopBarCurrent {
   if (path.startsWith('/dashboard')) return 'dashboard';
   if (path.startsWith('/timeline')) return 'timeline';
   if (path.startsWith('/settings')) return 'settings';
+  if (path.startsWith('/search')) return 'search';
   return 'none';
 }
 
