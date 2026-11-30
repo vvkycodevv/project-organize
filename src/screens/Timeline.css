@@ -37,8 +37,8 @@
   }
 }
 
-/* The chart's frame. When the window is too narrow for every week column (a phone), the chart
-   scrolls sideways inside it; the page itself never does. */
+/* The chart's frame. When the window is too narrow for every week column (a phone, or a very long
+   semester below about 1000px), the chart scrolls sideways inside it; the page itself never does. */
 .tl__scroll {
   position: relative;
   z-index: 2;
@@ -60,16 +60,23 @@
   --axis: calc(var(--head) + (100% - var(--head)) / 2);
   position: relative;
   flex: 1 0 auto;
-  /* A week column is never narrower than 44px, so the 32px file tiles of two weeks never overlap. */
-  min-width: calc(var(--weeks) * 44px);
+  /* A week column is never narrower than 30px, so the 32px file tiles of two weeks overlap by about 2px at
+     most, and every week of the longest semester (30 weeks) still fits a 1024px window. */
+  min-width: calc(var(--weeks) * 30px);
+}
+/* Phones: 44px columns, so each week is a full-size tap target and the tiles never touch. */
+@media (max-width: 760px) {
+  .tl__area {
+    min-width: calc(var(--weeks) * 44px);
+  }
 }
 
-/* Week columns with the header strip */
+/* Week columns with the header strip. minmax(0, 1fr): a label never widens its column. */
 .tl__grid {
   position: absolute;
   inset: 0;
   display: grid;
-  grid-template-columns: repeat(var(--weeks), 1fr);
+  grid-template-columns: repeat(var(--weeks), minmax(0, 1fr));
 }
 .tl__grid::before {
   content: '';
@@ -103,16 +110,25 @@
   /* primary at 6% (rgba(232, 201, 160, 0.06) in the dark theme) */
   background: color-mix(in srgb, var(--color-primary) 6%, transparent);
 }
+/* Centred on its column, also when it is wider than the column (a long semester on a phone)... */
 .tl__col-label {
   position: absolute;
-  left: 0;
-  right: 0;
+  left: 50%;
   top: 15px;
   z-index: 1;
+  transform: translateX(-50%);
+  white-space: nowrap;
   text-align: center;
   font-size: 12px;
   font-weight: 500;
   color: var(--color-text-muted);
+}
+/* ...except the last week's, which then stays inside the chart (it grows to the left). */
+.tl__col:last-of-type .tl__col-label {
+  left: auto;
+  right: 0;
+  min-width: 100%;
+  transform: none;
 }
 .tl__col--now .tl__col-label {
   font-weight: 600;

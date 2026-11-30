@@ -18,6 +18,19 @@ const todayFraction = (day: number) => 0.23 + day * 0.115;
 const NOW_GAP = 24;
 /** Half a file tile plus 2px: markers are kept this far inside the chart, so the first and last week are never cut. */
 const EDGE_INSET = 18;
+/** Columns narrower than this (a long semester) would push week 1's tiles, kept EDGE_INSET inside, onto week 2's. */
+const NARROW_COL = 38;
+/** Room a week number needs in the header (two digits and a gap); narrower columns label every second or third week. */
+const LABEL_PITCH = 16;
+
+/** Focus that came from the keyboard (Tab, arrow keys), not from a click or tap. */
+function keyboardFocus(el: Element) {
+  try {
+    return el.matches(':focus-visible');
+  } catch {
+    return false;
+  }
+}
 
 type Stack = { docs: Doc[]; overflow: number };
 type WeekCol = { week: number; above: Stack; below: Stack; all: Doc[] };
@@ -351,7 +364,8 @@ function TimelineArea({
   /*
    * Current-week markers: left of the line (as in Figma) when the 32px tile fits inside the column,
    * else right of it when that stays clear of the next week's tiles, else left of it when that stays
-   * clear of the previous week's. A column too narrow for any of these (a phone) gets them in its middle.
+   * clear of the previous week's, else in the column's middle when that stays clear of both (a phone).
+   * A narrower column (a long semester) puts them where every other week has its markers (null).
    */
   const colPx = areaW / weeks;
   const linePx = colPx * todayFrac;
@@ -362,9 +376,19 @@ function TimelineArea({
         ? `calc(${todayLeft} + ${NOW_GAP}px)`
         : linePx - NOW_GAP >= 36 - 0.44 * colPx
           ? `calc(${todayLeft} - ${NOW_GAP}px)`
-          : `${(thisWeek - 0.5) * colW}%`;
-  // An empty chart keeps the window's width (no tiles to make room for); its labels drop the W when the columns get narrow.
+          : 0.84 * colPx >= 36
+            ? `${(thisWeek - 0.5) * colW}%`
+            : null;
+  const narrow = colPx > 0 && colPx < NARROW_COL;
+  /*
+   * Week labels: "W12" while the column has room, the bare number when it is narrower than 32px. An
+   * empty chart keeps the window's width (no tiles to make room for), so a long semester on a phone
+   * labels only every second or third week, counted from this one; each column still names its week.
+   */
   const shortLabels = colPx > 0 && colPx < 32;
+  const labelStep = colPx > 0 ? Math.max(1, Math.ceil(LABEL_PITCH / colPx)) : 1;
+  const labelFrom = inRange ? thisWeek : 1;
+  const labelled = (w: number) => (w - labelFrom) % labelStep === 0;
 
   // On a phone the chart scrolls sideways inside its frame: bring the selected week into view when it is not.
   useLayoutEffect(() => {
@@ -374,7 +398,11 @@ function TimelineArea({
     if (l >= sc.scrollLeft && l + colPx <= sc.scrollLeft + sc.clientWidth) return;
     sc.scrollLeft = Math.max(0, l + colPx / 2 - sc.clientWidth / 2);
   }, [selectedWeek, colPx]);
-  // ...and keep the week or file that has keyboard focus wholly in view (focus alone leaves a half-shown one where it is).
+  /*
+   * ...and keep the week or file that has keyboard focus wholly in view (focus alone leaves a half-shown
+   * one where it is). Only keyboard focus: a click or tap focuses its target on press, and scrolling
+   * then would move the target from under the pointer, so the release would miss it.
+   */
   const reveal = (el: Element) => {
     const sc = scrollRef.current;
     if (!sc || sc.scrollWidth <= sc.clientWidth + 1) return;
@@ -423,7 +451,10 @@ function TimelineArea({
   const stop = (key: string) => (interactive && !empty && key === current ? 0 : -1);
   const focusKey = (key: string) => {
     setCursor(key);
-    areaRef.current?.querySelector<HTMLElement>(`[data-nav="${CSS.escape(key)}"]`)?.focus();
+    const el = areaRef.current?.querySelector<HTMLElement>(`[data-nav="${CSS.escape(key)}"]`);
+    if (!el) return;
+    el.focus();
+    reveal(el);
   };
   const onGridKey = (e: KeyboardEvent<HTMLDivElement>) => {
     const key = (e.target as HTMLElement).closest('[data-nav]')?.getAttribute('data-nav');
@@ -496,8 +527,13 @@ function TimelineArea({
       </button>
     ) : null;
     const stem = <span className="tl__stem" style={{ background: color(nearest?.module ?? null) }} />;
-    const at =
-      inRange && col.week === thisWeek ? nowLeft : `calc(${(col.week - 1) * colW}% + ${where === 'above' ? 0.34 : 0.56} * ${colW}%)`;
+    // Narrow columns: every week's stacks evenly spread between the two insets (each within 3px of its
+    // column's middle), so neighbouring weeks stay a column apart and week 1 and the last week stay whole.
+    const at = narrow
+      ? `calc(${EDGE_INSET}px + ${col.week - 1} * (100% - ${2 * EDGE_INSET}px) / ${Math.max(1, weeks - 1)})`
+      : inRange && col.week === thisWeek && nowLeft
+        ? nowLeft
+        : `calc(${(col.week - 1) * colW}% + ${where === 'above' ? 0.34 : 0.56} * ${colW}%)`;
     const left = `clamp(${EDGE_INSET}px, ${at}, calc(100% - ${EDGE_INSET}px))`;
     return (
       <div className={`tl__marker tl__marker--${where}`} style={{ left }}>
@@ -538,7 +574,13 @@ function TimelineArea({
             aria-describedby={empty ? undefined : hintId}
             aria-hidden={empty || undefined}
             onKeyDown={empty ? undefined : onGridKey}
-            onFocus={empty ? undefined : (e) => reveal(e.target)}
+            onFocus={
+              empty
+                ? undefined
+                : (e) => {
+                    if (keyboardFocus(e.target)) reveal(e.target);
+                  }
+            }
           >
             {cols.map((c) => {
               const key = `week:${c.week}`;
@@ -554,7 +596,7 @@ function TimelineArea({
                     aria-pressed={c.week === selectedWeek}
                     aria-label={`W${c.week}, week ${c.week}, ${c.all.length} ${c.all.length === 1 ? 'document' : 'documents'}`}
                   >
-                    <span className="tl__col-label">{shortLabels ? c.week : `W${c.week}`}</span>
+                    {labelled(c.week) && <span className="tl__col-label">{shortLabels ? c.week : `W${c.week}`}</span>}
                   </button>
                   {!empty && (
                     <div className="tl__markers">
