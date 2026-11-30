@@ -7,7 +7,6 @@ import { Dialog } from '../components/Dialog';
 import { DocPreview } from '../components/DocPreview';
 import { ModuleChip } from '../components/ModuleChip';
 import { MiniPage } from '../components/PaperPage';
-import { APP_NAME } from '../config';
 import { fmtDate, plural } from '../lib/dates';
 import { getFile } from '../lib/fileStore';
 import { actions, docById, getState, moduleColor, useAppState } from '../state/store';
@@ -148,26 +147,16 @@ function ViewerBody({ doc, color }: { doc: Doc; color: string }) {
 
   const zoomStep = (d: number) => setZoom((z) => ZOOMS[Math.min(ZOOMS.length - 1, Math.max(0, ZOOMS.indexOf(z) + d))]);
 
-  const openExternally = async () => {
+  /** Saves the original file under its own name; opening the download opens it in the computer's own app. */
+  const download = async () => {
     if (!doc.hasFile) return setDialog('demo');
     const blob = await getFile(doc.id).catch(() => undefined);
     if (!blob) return setDialog('missing');
     const url = URL.createObjectURL(blob);
     window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
-    if (doc.kind === 'PDF') {
-      const w = window.open(url, '_blank');
-      if (w) {
-        w.opener = null;
-        return;
-      }
-    }
-    // Office files and Markdown open with the default app after download (also the fallback if pop-ups are blocked).
     const a = document.createElement('a');
     a.href = url;
-    if (doc.kind === 'PDF') {
-      a.target = '_blank';
-      a.rel = 'noopener';
-    } else a.download = doc.fileName;
+    a.download = doc.fileName;
     document.body.appendChild(a);
     a.click();
     a.remove();
@@ -208,8 +197,9 @@ function ViewerBody({ doc, color }: { doc: Doc; color: string }) {
           <ButtonLink variant="secondary" to={`/doc/${doc.id}/details`} state={{ fromViewer: doc.id }}>
             Edit details
           </ButtonLink>
-          <Button variant="primary" onClick={() => void openExternally()}>
-            Open externally
+          <Button variant="primary" onClick={() => void download()}>
+            <Icon name="download" />
+            Download
           </Button>
         </div>
       </header>
@@ -283,7 +273,7 @@ function ViewerBody({ doc, color }: { doc: Doc; color: string }) {
       >
         {dialog === 'missing'
           ? 'The file for this document is no longer stored on this computer. Drop it again to bring it back.'
-          : `Demo documents come without a file, so there is nothing to open outside ${APP_NAME}. Drop your own files on the owl to try it with real ones.`}
+          : `Demo documents come without a file, so there is nothing to download. Drop your own files on the owl to try it with real ones.`}
       </Dialog>
     </div>
   );

@@ -22,7 +22,7 @@ The product name lives in one place: `APP_NAME` in `src/config.ts` (and the `<ti
 
 The app opens on **Sign in / Create account** (`#/`, Figma 2.0 / 2.0b). For now nothing is validated and no password is kept: any input works.
 
-Every sign-in starts the real first run: a **new, empty library**, then onboarding (2.2 Setup, 2.3 Modules, pre-filled with HSLU, Autumn 2026), then the empty dashboard (2.4). Sign in and Create account only differ in where the name comes from (the email, or the Name field).
+Every sign-in starts the real first run: a **new, empty library**, then onboarding with blank fields (2.2 semester, 2.3 modules: nothing is written in for you), then the empty dashboard (2.4). Sign in and Create account only differ in where the name comes from (the email, or the Name field).
 
 A sign-in lasts for the browser tab: a reload keeps you in, but a new visit starts at the sign-in screen again, and signing in replaces the previous tester's library. Avatar › Sign out also returns to the sign-in screen.
 

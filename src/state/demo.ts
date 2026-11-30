@@ -236,7 +236,8 @@ export async function loadScenario(name: Scenario) {
   const base = emptyState();
   let next: AppState;
   if (name === 'fresh') {
-    next = { ...base, settings: { ...DEMO_SETTINGS, libraryLabel: DEFAULT_SETTINGS.libraryLabel } };
+    // Blank onboarding: nothing written in for the student (only the demo name and date for the deep link).
+    next = { ...base, settings: { ...DEFAULT_SETTINGS, userName: DEMO_SETTINGS.userName, demoToday: DEMO_TODAY } };
   } else {
     next = {
       ...base,

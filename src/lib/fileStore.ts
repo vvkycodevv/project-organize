@@ -65,7 +65,8 @@ export async function getMeta<T>(key: string): Promise<T | undefined> {
 }
 
 export async function clearAll(): Promise<void> {
-  for (const store of ['files', 'texts']) await tx(store, 'readwrite', (s) => s.clear());
+  // 'meta' holds the connected library folder: a new library must not write into the previous one.
+  for (const store of ['files', 'texts', 'meta']) await tx(store, 'readwrite', (s) => s.clear());
 }
 
 /** Every stored page text, for full-text search. */

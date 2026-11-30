@@ -8,12 +8,33 @@ import { todayISO } from '../lib/dates';
 import { deleteDocData } from '../lib/fileStore';
 
 const STORAGE_KEY = 'nameless:v1';
-/** Set in sessionStorage on sign-in. Survives a reload, not a new visit, so every visit starts at sign-in. */
-export const SESSION_KEY = 'owlganize:session';
+/**
+ * A sign-in is a browser-session cookie: shared by every tab, gone when the browser closes,
+ * so the next visit starts at the sign-in screen again.
+ */
+const SESSION_COOKIE = 'owlganize_session';
+
+function cookiePath(): string {
+  try {
+    return new URL('.', location.href).pathname;
+  } catch {
+    return '/';
+  }
+}
+
+export function setSession(on: boolean) {
+  try {
+    document.cookie = on
+      ? `${SESSION_COOKIE}=1; path=${cookiePath()}; SameSite=Lax`
+      : `${SESSION_COOKIE}=; path=${cookiePath()}; max-age=0; SameSite=Lax`;
+  } catch {
+    // Cookies blocked: the sign-in still holds for this page.
+  }
+}
 
 function hasSession(): boolean {
   try {
-    return sessionStorage.getItem(SESSION_KEY) === '1';
+    return document.cookie.split('; ').includes(`${SESSION_COOKIE}=1`);
   } catch {
     return true;
   }
@@ -40,7 +61,14 @@ export function emptyState(): AppState {
 
 function load(): AppState {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    return parse(localStorage.getItem(STORAGE_KEY));
+  } catch {
+    return emptyState();
+  }
+}
+
+function parse(raw: string | null): AppState {
+  try {
     if (!raw) return emptyState();
     const parsed = JSON.parse(raw) as AppState;
     if (parsed.version !== 1) return emptyState();
@@ -58,6 +86,16 @@ function load(): AppState {
 
 let state: AppState = load();
 const listeners = new Set<() => void>();
+
+// Another tab changed the library: adopt it, so this tab never writes an older copy back over it.
+if (typeof window !== 'undefined') {
+  window.addEventListener('storage', (e) => {
+    if (e.key !== STORAGE_KEY || e.storageArea !== localStorage) return;
+    const next = parse(e.newValue);
+    state = { ...next, account: hasSession() ? next.account : undefined };
+    listeners.forEach((l) => l());
+  });
+}
 
 function persist() {
   try {
@@ -245,7 +283,4 @@ export const actions = {
     setState((s) => ({ ...s, docs: s.docs.map((d) => (d.isNew ? { ...d, isNew: false } : d)) }));
   },
 
-  replaceState(next: AppState) {
-    setState(next);
-  },
 };

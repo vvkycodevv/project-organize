@@ -1,5 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent, type PointerEvent } from 'react';
-import { Navigate, useLocation, useNavigate } from 'react-router';
+import { Navigate, useNavigate } from 'react-router';
 import { Button } from '../components/Button';
 import { Field, Input } from '../components/Input';
 import { BrandBar } from '../components/TopBar';
@@ -8,7 +8,6 @@ import { SpeechBubble } from '../components/SpeechBubble';
 import { fmtDate, parseDisplayDate } from '../lib/dates';
 import { usePrefersReducedMotion } from '../lib/usePrefersReducedMotion';
 import { useRouteFocus, useScreenTitle } from '../lib/useScreenFocus';
-import { DEMO_MODULES } from '../state/demo';
 import { cleanCode, cycleColor, nextModuleColor, suggestCode } from '../lib/modules';
 import { actions, getState, uid, useStore } from '../state/store';
 import type { Module } from '../state/types';
@@ -73,8 +72,8 @@ function Heading({ step, title, sub }: { step: 1 | 2; title: string; sub: string
 
 type SemesterKey = 'university' | 'semesterName' | 'start';
 const SEMESTER_FIELDS: { key: SemesterKey; label: string; placeholder?: string; autoComplete: string }[] = [
-  { key: 'university', label: 'University', autoComplete: 'organization' },
-  { key: 'semesterName', label: 'Semester', placeholder: 'Autumn 2026', autoComplete: 'off' },
+  { key: 'university', label: 'University', placeholder: 'e.g. HSLU', autoComplete: 'organization' },
+  { key: 'semesterName', label: 'Semester', placeholder: 'e.g. Autumn 2026', autoComplete: 'off' },
   { key: 'start', label: 'Semester start date', placeholder: 'dd/mm/yyyy', autoComplete: 'off' },
 ];
 
@@ -120,7 +119,8 @@ function SemesterStep() {
       semesterName: values.semesterName.trim(),
       semesterStart: parseDisplayDate(values.start)!,
     });
-    navigate('/setup/modules', { state: { fromStep1: true } });
+    // Onboarding steps replace each other, so browser Back after setup never lands on a finished step.
+    navigate('/setup/modules', { replace: true });
   };
 
   return (
@@ -177,11 +177,18 @@ type RowErrors = Record<string, { name?: string; code?: string }>;
 /** Rows survive "Back" within the session (until the stored modules change, e.g. a new demo scenario). */
 let draft: { base: Module[]; rows: Row[] } | null = null;
 
+const BLANK_ROWS = 3;
+
 function initialRows(): Row[] {
   const modules = getState().modules;
   if (draft && draft.base === modules) return draft.rows;
-  const src = modules.length ? modules : DEMO_MODULES;
-  return src.map((m) => ({ id: uid('m'), name: m.name, code: m.code, color: m.color, archived: m.archived }));
+  if (!modules.length) {
+    // Nothing is written in for the student: three blank rows to fill, more via "Add module".
+    const rows: Row[] = [];
+    for (let i = 0; i < BLANK_ROWS; i++) rows.push({ id: uid('m'), name: '', code: '', color: nextModuleColor(rows.map((r) => r.color)) });
+    return rows;
+  }
+  return modules.map((m) => ({ id: uid('m'), name: m.name, code: m.code, color: m.color, archived: m.archived }));
 }
 
 /** Validates the rows and builds the module list (empty rows are skipped, empty codes suggested). */
@@ -215,7 +222,6 @@ type FocusTarget = { id: string; part: 'handle' | 'name' | 'code' } | 'add';
 
 function ModulesStep() {
   const navigate = useNavigate();
-  const location = useLocation();
   const reduced = usePrefersReducedMotion();
   const hintId = useId();
   const [rows, setRows] = useState<Row[]>(initialRows);
@@ -347,8 +353,7 @@ function ModulesStep() {
   // (each would be one more dead browser Back press after Finish, as /setup then redirects).
   const back = () => {
     draft = { base: getState().modules, rows };
-    if ((location.state as { fromStep1?: boolean } | null)?.fromStep1) navigate(-1);
-    else navigate('/setup', { replace: true });
+    navigate('/setup', { replace: true });
   };
 
   const finish = () => {
@@ -364,7 +369,7 @@ function ModulesStep() {
     }
     draft = null;
     actions.completeSetup({}, check.modules);
-    navigate('/dashboard', { replace: true });
+    navigate('/dashboard', { replace: true, flushSync: true });
   };
 
   return (
@@ -429,7 +434,7 @@ function ModulesStep() {
                       aria-label={`Module ${i + 1} code (optional)`}
                       invalid={!!codeErr}
                       aria-describedby={codeErr ? msgId : undefined}
-                      placeholder={check.suggested[r.id] ?? ''}
+                      placeholder={check.suggested[r.id] ?? 'Code'}
                       autoComplete="off"
                       spellCheck={false}
                     />

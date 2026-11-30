@@ -53,8 +53,9 @@ export function useSorting(): SortingState {
   );
 }
 
-export function clearFinishedJobs() {
-  set((st) => ({ ...st, jobs: st.jobs.filter((j) => j.status === 'reading') }));
+/** Forget the Drop page list (new library or sign-out). */
+export function resetSorting() {
+  set((st) => ({ ...st, jobs: [] }));
 }
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));

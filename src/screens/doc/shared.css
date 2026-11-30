@@ -98,3 +98,29 @@
 :root[data-theme='light'] .docmenu__check {
   filter: brightness(0.5) saturate(1.4);
 }
+
+/* Static header above the items (account menu: who is signed in) */
+.docmenu__header {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-width: 260px;
+  padding: 8px 12px 10px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--color-border);
+}
+.docmenu__header-name,
+.docmenu__header-meta {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.docmenu__header-name {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--color-text);
+}
+.docmenu__header-meta {
+  font-size: 12px;
+  color: var(--color-text-muted);
+}

@@ -80,6 +80,7 @@ export function DocMenu({
   items,
   onSelect,
   align = 'start',
+  header,
 }: {
   trigger: ReactNode;
   triggerClass: string;
@@ -88,6 +89,8 @@ export function DocMenu({
   items: MenuItem[];
   onSelect: (value: string) => void;
   align?: 'start' | 'end';
+  /** Static content above the items (shown, not announced: the trigger already names it). */
+  header?: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
@@ -123,7 +126,7 @@ export function DocMenu({
   const show = () => {
     const r = button.current?.getBoundingClientRect();
     if (r) {
-      const estimate = items.length * 38 + 14;
+      const estimate = items.length * 38 + 14 + (header ? 60 : 0);
       const top = r.bottom + 6 + estimate > window.innerHeight && r.top - 6 - estimate > 0 ? r.top - 6 - estimate : r.bottom + 6;
       setPos(align === 'end' ? { top, right: Math.max(8, window.innerWidth - r.right) } : { top, left: Math.max(8, r.left) });
     }
@@ -180,6 +183,11 @@ export function DocMenu({
       </button>
       {open && (
         <div className="docmenu__menu" role="menu" id={menuId} aria-label={menuLabel} style={pos} onKeyDown={onMenuKey}>
+          {header && (
+            <div className="docmenu__header" aria-hidden="true">
+              {header}
+            </div>
+          )}
           {items.map((it, i) => (
             <button
               key={it.value}

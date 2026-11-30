@@ -89,13 +89,20 @@ export function TopBar({ current }: { current: TopBarCurrent }) {
 function AccountMenu({ name }: { name: string }) {
   const navigate = useNavigate();
   const email = useStore((s) => s.account?.email ?? '');
+  const short = initials(name);
   return (
     <DocMenu
-      trigger={initials(name)}
+      trigger={short}
       triggerClass="topbar__avatar"
-      triggerLabel={`Account${name ? `: ${name}` : ''}${email ? `, ${email}` : ''}`}
+      triggerLabel={`${short}, account menu${name ? `, ${name}` : ''}`}
       menuLabel="Account"
       align="end"
+      header={
+        <>
+          <span className="docmenu__header-name">{name || 'Signed in'}</span>
+          {email && <span className="docmenu__header-meta">{email}</span>}
+        </>
+      }
       items={[
         { value: 'settings', label: 'Settings' },
         { value: 'signout', label: 'Sign out' },
@@ -103,8 +110,9 @@ function AccountMenu({ name }: { name: string }) {
       onSelect={(v) => {
         if (v === 'settings') navigate('/settings');
         if (v === 'signout') {
+          // Same render for the sign-out and the route change, so no blank frame in between.
           signOut();
-          navigate('/', { replace: true });
+          navigate('/', { replace: true, flushSync: true });
         }
       }}
     />

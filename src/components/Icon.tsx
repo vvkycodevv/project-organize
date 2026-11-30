@@ -6,6 +6,7 @@ const PATHS = {
   plus: 'M4 8h8M8 4v8',
   back: 'M9.5 4 5.5 8l4 4',
   close: 'M4.5 4.5l7 7m0-7-7 7',
+  download: 'M8 2.5v7.5M4.75 6.75 8 10l3.25-3.25M3 13h10',
 } as const;
 
 export type IconName = keyof typeof PATHS;

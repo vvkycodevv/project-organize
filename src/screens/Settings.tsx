@@ -138,7 +138,7 @@ function SemesterCard({ settings }: { settings: AppSettings }) {
       <CommitField
         label="Semester"
         value={settings.semesterName}
-        placeholder="Autumn 2026"
+        placeholder="e.g. Autumn 2026"
         validate={(v) => (v ? null : 'Enter your semester, for example Autumn 2026.')}
         onSave={(semesterName) => actions.updateSettings({ semesterName })}
       />

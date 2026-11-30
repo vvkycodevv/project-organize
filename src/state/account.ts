@@ -5,31 +5,29 @@
  * Every sign-in starts the same way, so each tester gets the real first-run experience:
  * a new, empty library, then onboarding (setup step 1 and 2), then the empty dashboard.
  * Sign in and Create account differ only in where the display name comes from.
- * A sign-in lasts for this browser tab; a new visit starts at the sign-in screen again.
+ * A sign-in lasts until the browser is closed (all tabs share it); the next visit starts at sign-in again.
  */
 import { loadScenario } from './demo';
-import { getState, SESSION_KEY, setState } from './store';
+import { getState, setSession, setState } from './store';
+import { resetSorting } from './sorting';
 import { setUi } from './ui';
 
-/** "lena.meier@stud.hslu.ch" -> "Lena Meier". */
+/** "lena.meier@stud.hslu.ch" -> "Lena Meier", "mueller2@x.ch" -> "Mueller", "12345" -> "" (no name). */
 export function nameFromEmail(email: string): string {
   const local = email.trim().split('@')[0] ?? '';
   return local
-    .split(/[._-]+/)
-    .filter((p) => /^[a-zA-ZÀ-ž]+$/.test(p))
+    .split(/[._\s-]+/)
+    .map((p) => p.replace(/[^a-zA-ZÀ-ž]/g, ''))
+    .filter(Boolean)
     .map((p) => p[0].toUpperCase() + p.slice(1).toLowerCase())
     .join(' ');
 }
 
 export function markSession() {
-  try {
-    sessionStorage.setItem(SESSION_KEY, '1');
-  } catch {
-    // Storage blocked: the sign-in still holds until the page is reloaded.
-  }
+  setSession(true);
 }
 
-/** New empty library (setup still pre-fills the semester, as in Figma 2.2 / 2.3). Keeps display preferences. */
+/** New empty library with blank onboarding (nothing written in). Keeps display preferences. */
 async function startFresh(name: string, email: string) {
   const { appearance, speechBubbles, cornerOwl } = getState().settings;
   await loadScenario('fresh');
@@ -40,7 +38,8 @@ async function startFresh(name: string, email: string) {
     settings: { ...s.settings, appearance, speechBubbles, cornerOwl, userName: name, demoToday: undefined },
   }));
   markSession();
-  setUi({ moduleFilter: 'all', toast: null, owlOverride: null });
+  resetSorting();
+  setUi({ moduleFilter: 'all', toast: null, owlOverride: null, overlay: 'none' });
 }
 
 export function signIn(email: string) {
@@ -52,11 +51,8 @@ export function signUp(name: string, email: string) {
 }
 
 export function signOut() {
+  setSession(false);
   setState((s) => ({ ...s, account: undefined }));
-  try {
-    sessionStorage.removeItem(SESSION_KEY);
-  } catch {
-    // ignore
-  }
-  setUi({ moduleFilter: 'all', toast: null, owlOverride: null });
+  resetSorting();
+  setUi({ moduleFilter: 'all', toast: null, owlOverride: null, overlay: 'none' });
 }

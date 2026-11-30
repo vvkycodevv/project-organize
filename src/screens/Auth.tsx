@@ -172,7 +172,7 @@ export function Auth() {
                 {busy ? (mode === 'signup' ? 'Creating account…' : 'Signing in…') : mode === 'signup' ? 'Create account' : 'Sign in'}
               </Button>
             </form>
-            <p className="auth__note">Your files and notes stay in this browser, on this computer</p>
+            <p className="auth__note">Nothing is uploaded. Each sign-in starts with an empty library</p>
           </div>
         </section>
 
