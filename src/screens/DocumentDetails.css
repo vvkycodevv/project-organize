@@ -166,11 +166,13 @@
   border-top: 1px solid var(--color-border);
   font-size: 13px;
 }
+/* "Latest on page N · date" moves under the count, whole, when the card is narrow. */
 .details__notes-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 2px 12px;
   color: var(--color-text-muted);
   white-space: nowrap;
 }

@@ -67,6 +67,8 @@
   color: var(--color-on-primary);
   font-size: max(9px, 2.06cqw);
   font-weight: 600;
+  /* Pin digits and the page number are marks on the page, not its text: never part of a selected passage. */
+  user-select: none;
 }
 .paper__num {
   position: absolute;
@@ -76,6 +78,7 @@
   font-size: max(10px, 1.873cqw);
   font-weight: 500;
   color: var(--paper-meta);
+  user-select: none;
 }
 
 .mini-page {

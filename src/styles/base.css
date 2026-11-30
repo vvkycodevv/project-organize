@@ -107,6 +107,11 @@ ol {
   .settings__dot {
     forced-color-adjust: none;
   }
+  /* The module picker's real select is transparent over its face, so the face shows the focus. */
+  .mselect:focus-within .mselect__face {
+    outline: 2px solid CanvasText;
+    outline-offset: 2px;
+  }
   /* Icon-only links draw their icon as an image, which keeps its colours: give them a visible edge. */
   .topbar__search,
   .topbar__settings,
