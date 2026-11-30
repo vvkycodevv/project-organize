@@ -24,7 +24,9 @@ The app opens on **Sign in / Create account** (`#/`, Figma 2.0 / 2.0b). For now 
 
 Every sign-in starts the real first run: a **new, empty library**, then onboarding with blank fields (2.2 semester, 2.3 modules: nothing is written in for you), then the empty dashboard (2.4). Sign in and Create account only differ in where the name comes from (the email, or the Name field).
 
-A sign-in lasts for the browser tab: a reload keeps you in, but a new visit starts at the sign-in screen again, and signing in replaces the previous tester's library. Avatar › Sign out also returns to the sign-in screen.
+A sign-in lasts until the browser is closed: reloads and other tabs of the site share it (a session cookie), and tabs stay in step with each other. The next visit after closing the browser starts at the sign-in screen again, and signing in replaces the previous tester's library. Avatar › Sign out (also offered during onboarding) returns every open tab to the sign-in screen.
+
+Onboarding asks for the university, semester name, start date and the number of weeks in the semester (1–30); all of it can be changed later in Settings.
 
 ## For user tests and the presentation
 
@@ -49,7 +51,9 @@ Four get sorted automatically; the scan lands in Sort Review with "Could be MATH
 3. Date: week or lecture tokens (`W09`, `L09`) map to the semester week, explicit dates are used as-is, otherwise the drop date (Settings → "Date comes from" can switch to the file date).
 4. Title: the first heading (Settings → "Title comes from" can switch to a cleaned file name).
 
-Files and extracted text are stored in IndexedDB. In Chromium browsers, Settings → Storage can connect a real folder; filed documents are then also written to `<Library>/<MODULE>/<yyyy-mm-dd>/<Title>.<ext>`, with notes saved next to them as `.notes.md`.
+Files and extracted text are stored in IndexedDB (the app asks the browser to keep that storage persistent). In Chromium browsers, Settings → Storage can connect a real folder; filed documents are then also written to `<Library>/<MODULE>/<yyyy-mm-dd>/<Title>.<ext>`, with exported notes next to them as `.notes.md`. The folder mirrors the app: two documents with the same title get `Title (2).ext`, and renaming, moving or deleting a document moves or removes its file. After a browser restart, Settings offers one click to allow access to the folder again.
+
+A web page cannot open a file in a desktop app, so the viewer offers **Download** (the original file, with its original name) instead.
 
 ## Owl animation
 
