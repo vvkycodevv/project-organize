@@ -2,9 +2,9 @@ import { useEffect, useId, useRef, useState, type CSSProperties, type FormEvent,
 import { Button } from '../components/Button';
 import { Field, Input } from '../components/Input';
 import { SegmentedToggle } from '../components/ViewToggle';
-import { fmtDate, parseDisplayDate } from '../lib/dates';
-import { connectLibrary, librarySupported } from '../lib/library';
-import { actions, useStore } from '../state/store';
+import { fmtDate, parseDisplayDate, parseWeeks } from '../lib/dates';
+import { allowLibraryAgain, connectLibrary, disconnectLibrary, librarySupported, libraryStatus } from '../lib/library';
+import { actions, DEFAULT_SETTINGS, useStore } from '../state/store';
 import type { Module, Settings as AppSettings } from '../state/types';
 import { getUi, setUi, showToast, useCornerOwl } from '../state/ui';
 import { cleanCode, cycleColor, nextModuleColor, suggestCode } from '../lib/modules';
@@ -149,6 +149,14 @@ function SemesterCard({ settings }: { settings: AppSettings }) {
         validate={(v) => (!v ? 'Enter the first day of the semester.' : parseDisplayDate(v) ? null : 'Use the format dd/mm/yyyy, for example 14/09/2026.')}
         normalize={(v) => fmtDate(parseDisplayDate(v)!)}
         onSave={(v) => actions.updateSettings({ semesterStart: parseDisplayDate(v)! })}
+      />
+      <CommitField
+        label="Weeks in the semester"
+        value={settings.semesterStart ? String(settings.semesterWeeks) : ''}
+        placeholder="e.g. 14"
+        validate={(v) => (!v ? 'Enter how many weeks the semester has.' : parseWeeks(v) ? null : 'Use a whole number from 1 to 30, for example 14.')}
+        normalize={(v) => String(parseWeeks(v))}
+        onSave={(v) => actions.updateSettings({ semesterWeeks: parseWeeks(v)! })}
       />
     </Card>
   );
@@ -383,6 +391,25 @@ function ModuleEditor({
 function StorageCard({ settings }: { settings: AppSettings }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const connected = settings.libraryLabel !== DEFAULT_SETTINGS.libraryLabel;
+  // After a browser restart the folder needs one click to allow access again.
+  const [status, setStatus] = useState<'none' | 'granted' | 'prompt'>('none');
+  useEffect(() => {
+    let live = true;
+    void libraryStatus().then((s) => live && setStatus(s));
+    return () => {
+      live = false;
+    };
+  }, [settings.libraryLabel]);
+
+  const stop = async () => {
+    await disconnectLibrary();
+    actions.updateSettings({ libraryLabel: DEFAULT_SETTINGS.libraryLabel });
+    showToast({ text: 'Files are no longer saved to the folder. Files already there stay' }, 4500);
+  };
+  const allow = async () => {
+    if (await allowLibraryAgain()) setStatus('granted');
+  };
 
   const choose = async () => {
     setError(null);
@@ -408,16 +435,32 @@ function StorageCard({ settings }: { settings: AppSettings }) {
             <Input id={id} value={settings.libraryLabel} readOnly aria-describedby={describedBy} />
             {librarySupported && (
               <Button onClick={choose} disabled={busy}>
-                Choose folder…
+                {connected ? 'Change folder…' : 'Choose folder…'}
               </Button>
             )}
           </div>
         )}
       </Field>
       <p className="settings__hint">
-        Your library is a normal folder on this computer. Files never leave it.
-        {!librarySupported && ' Files are kept in this browser’s storage.'}
+        {connected
+          ? `Filed documents are also saved as normal files in ${settings.libraryLabel}, by module and date.`
+          : librarySupported
+            ? 'Files are kept in this browser on this computer. Choose a folder to also save them as normal files.'
+            : 'Files are kept in this browser on this computer. Saving to a folder needs Chrome or Edge.'}{' '}
+        Nothing is uploaded.
       </p>
+      {connected && (
+        <div className="settings__library-actions">
+          {status === 'prompt' && (
+            <Button size="sm" variant="primary" onClick={() => void allow()}>
+              Allow access to {settings.libraryLabel}
+            </Button>
+          )}
+          <button type="button" className="text-link settings__stop-folder" onClick={() => void stop()}>
+            Stop saving to this folder
+          </button>
+        </div>
+      )}
 
       <div className="settings__group">
         <h2 className="settings__card-title">Appearance</h2>

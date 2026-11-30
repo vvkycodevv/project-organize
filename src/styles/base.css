@@ -72,8 +72,48 @@ ol {
   outline: none;
 }
 :focus-visible {
-  outline: none;
+  /* Transparent outline: invisible normally, painted by Windows contrast themes (forced colours),
+     where box-shadow is removed. */
+  outline: 2px solid transparent;
+  outline-offset: 2px;
   box-shadow: var(--focus-ring);
+}
+
+/* Windows contrast themes: system colours mark focus and every selected or current state,
+   and colour-only marks (module dots, the tab indicator) keep their colour. */
+@media (forced-colors: active) {
+  :focus-visible {
+    outline-color: CanvasText;
+  }
+  .view-switch__tab[aria-current='page'],
+  .segmented__item--on,
+  .dash__day--today,
+  .dash__day--selected,
+  [aria-selected='true'],
+  [aria-checked='true'],
+  [aria-pressed='true'] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+  .view-switch__indicator,
+  .auth__chip-dot,
+  .chip__dot,
+  .dash__day-dot,
+  .dash__module-dot,
+  .docmenu__dot,
+  .mfilter__dot,
+  .module-dot,
+  .module-view__dot,
+  .mselect__dot,
+  .settings__dot {
+    forced-color-adjust: none;
+  }
+  /* Icon-only links draw their icon as an image, which keeps its colours: give them a visible edge. */
+  .topbar__search,
+  .topbar__settings,
+  .topbar__avatar {
+    border: 1px solid ButtonText;
+  }
 }
 
 ::selection {

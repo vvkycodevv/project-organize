@@ -2,8 +2,12 @@
  * Optional real library folder (File System Access API, Chromium browsers).
  * When connected, every filed document is also written to
  *   <Library>/<MODULE>/<yyyy-mm-dd>/<Title>.<ext>
- * and its notes to "<Title>.notes.md" next to it. Without a folder, files stay
+ * and exported notes to "<Title>.notes.md" next to it. Without a folder, files stay
  * in the browser's own storage on this computer.
+ *
+ * The folder mirrors the app: each document's file is tracked by id, so two documents
+ * with the same title get separate files, and edits, moves, module renames and deletes
+ * move or remove the file instead of leaving copies behind.
  */
 import type { Doc } from '../state/types';
 import { getFile, getMeta, putMeta } from './fileStore';
@@ -19,21 +23,43 @@ declare global {
   }
 }
 
+/** Where each document was written: doc id -> path parts inside the library folder. */
+type PathMap = Record<string, string[]>;
+const HANDLE_KEY = 'libraryHandle';
+const PATHS_KEY = 'libraryPaths';
+
 export const librarySupported = typeof window !== 'undefined' && typeof window.showDirectoryPicker === 'function';
 
 export async function connectLibrary(): Promise<string | null> {
   if (!window.showDirectoryPicker) return null;
   const handle = (await window.showDirectoryPicker({ id: 'library', mode: 'readwrite', startIn: 'documents' })) as DirHandle;
-  await putMeta('libraryHandle', handle);
+  await putMeta(HANDLE_KEY, handle);
+  // A different folder starts empty: earlier paths belonged to the previous one.
+  await putMeta(PATHS_KEY, {});
   return handle.name;
 }
 
+/** Stop writing to the folder. Files already there stay where they are. */
 export async function disconnectLibrary() {
-  await putMeta('libraryHandle', undefined);
+  await putMeta(HANDLE_KEY, undefined);
+  await putMeta(PATHS_KEY, {});
+}
+
+/** 'granted' when files are being written, 'prompt' when the browser needs the person to allow access again. */
+export async function libraryStatus(): Promise<'none' | 'granted' | 'prompt'> {
+  const handle = await getMeta<DirHandle>(HANDLE_KEY).catch(() => undefined);
+  if (!handle) return 'none';
+  const perm = (await handle.queryPermission?.({ mode: 'readwrite' }).catch(() => 'prompt' as PermissionState)) ?? 'granted';
+  return perm === 'granted' ? 'granted' : 'prompt';
+}
+
+/** Ask again for access to the connected folder (needs a click). */
+export async function allowLibraryAgain(): Promise<boolean> {
+  return !!(await libraryHandle(true));
 }
 
 async function libraryHandle(ask: boolean): Promise<DirHandle | null> {
-  const handle = await getMeta<DirHandle>('libraryHandle');
+  const handle = await getMeta<DirHandle>(HANDLE_KEY);
   if (!handle) return null;
   const perm = (await handle.queryPermission?.({ mode: 'readwrite' })) ?? 'granted';
   if (perm === 'granted') return handle;
@@ -43,21 +69,67 @@ async function libraryHandle(ask: boolean): Promise<DirHandle | null> {
 
 const safe = (s: string) => s.replace(/[\\/:*?"<>|]+/g, '-').replace(/\s+/g, ' ').trim().slice(0, 120) || 'Untitled';
 
+/** The path a document gets in the folder: Module / yyyy-mm-dd / Title.ext */
 export function libraryPath(doc: Pick<Doc, 'module' | 'date' | 'title' | 'kind'>): string[] {
   const ext = doc.kind.toLowerCase();
-  return [doc.module ?? 'Unsorted', doc.date, `${safe(doc.title)}.${ext}`];
+  return [safe(doc.module ?? 'Unsorted'), doc.date, `${safe(doc.title)}.${ext}`];
+}
+
+const same = (a?: string[], b?: string[]) => !!a && !!b && a.length === b.length && a.every((x, i) => x === b[i]);
+
+async function dirAt(root: DirHandle, parts: string[], create: boolean): Promise<FileSystemDirectoryHandle | null> {
+  let dir: FileSystemDirectoryHandle = root;
+  try {
+    for (const part of parts) dir = await dir.getDirectoryHandle(part, { create });
+    return dir;
+  } catch {
+    return null;
+  }
+}
+
+async function fileExists(root: DirHandle, path: string[]): Promise<boolean> {
+  const dir = await dirAt(root, path.slice(0, -1), false);
+  if (!dir) return false;
+  try {
+    await dir.getFileHandle(path[path.length - 1]);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 async function writeAt(root: DirHandle, path: string[], data: Blob | string) {
-  let dir: FileSystemDirectoryHandle = root;
-  for (const part of path.slice(0, -1)) dir = await dir.getDirectoryHandle(safe(part), { create: true });
+  const dir = await dirAt(root, path.slice(0, -1), true);
+  if (!dir) throw new Error('Folder not available');
   const fh = await dir.getFileHandle(path[path.length - 1], { create: true });
   const w = await fh.createWritable();
   await w.write(data);
   await w.close();
 }
 
-/** Copy a filed document into the library folder. Silently skips when no folder is connected. */
+/** Remove a file, then any folders it leaves empty (module and date folders). */
+async function removeAt(root: DirHandle, path: string[]) {
+  const dir = await dirAt(root, path.slice(0, -1), false);
+  if (!dir) return;
+  await dir.removeEntry(path[path.length - 1]).catch(() => undefined);
+  for (let depth = path.length - 1; depth > 0; depth--) {
+    const parent = await dirAt(root, path.slice(0, depth - 1), false);
+    const child = await dirAt(root, path.slice(0, depth), false);
+    if (!parent || !child) return;
+    for await (const _ of (child as unknown as AsyncIterable<unknown>)) return; // not empty
+    await parent.removeEntry(path[depth - 1]).catch(() => undefined);
+  }
+}
+
+const notesPathOf = (path: string[]) => [...path.slice(0, -1), path[path.length - 1].replace(/\.[^.]+$/, '.notes.md')];
+
+/** "Title.pdf" -> "Title (2).pdf" */
+const numbered = (name: string, n: number) => name.replace(/(\.[^.]+)?$/, (ext) => ` (${n})${ext}`);
+
+/**
+ * Copy a filed document into the library folder, or move it there after an edit.
+ * Silently skips when no folder is connected or access lapsed (Settings offers to allow it again).
+ */
 export async function writeToLibrary(doc: Doc, ask = false): Promise<boolean> {
   if (!doc.hasFile) return false;
   try {
@@ -65,10 +137,47 @@ export async function writeToLibrary(doc: Doc, ask = false): Promise<boolean> {
     if (!root) return false;
     const blob = await getFile(doc.id);
     if (!blob) return false;
-    await writeAt(root, libraryPath(doc), blob);
+    const paths = (await getMeta<PathMap>(PATHS_KEY)) ?? {};
+    const previous = paths[doc.id];
+    const wanted = libraryPath(doc);
+    // Never overwrite another document's file: pick "Title (2).ext" and so on.
+    let target = wanted;
+    const owners = Object.entries(paths).filter(([id]) => id !== doc.id).map(([, p]) => p);
+    for (let n = 2; !same(target, previous) && (owners.some((p) => same(p, target)) || (await fileExists(root, target))); n++) {
+      target = [...wanted.slice(0, -1), numbered(wanted[wanted.length - 1], n)];
+    }
+    await writeAt(root, target, blob);
+    if (previous && !same(previous, target)) {
+      // Moved (new title, date or module): bring exported notes along and drop the old copy.
+      const oldNotes = notesPathOf(previous);
+      const notesDir = await dirAt(root, oldNotes.slice(0, -1), false);
+      const notesFile = await notesDir?.getFileHandle(oldNotes[oldNotes.length - 1]).then((h) => h.getFile()).catch(() => null);
+      if (notesFile) await writeAt(root, notesPathOf(target), notesFile);
+      await removeAt(root, oldNotes);
+      await removeAt(root, previous);
+    }
+    await putMeta(PATHS_KEY, { ...paths, [doc.id]: target });
     return true;
   } catch {
     return false;
+  }
+}
+
+/** Remove a deleted document's file (and exported notes) from the folder. */
+export async function removeFromLibrary(docId: string): Promise<void> {
+  try {
+    const paths = (await getMeta<PathMap>(PATHS_KEY)) ?? {};
+    const path = paths[docId];
+    if (!path) return;
+    const root = await libraryHandle(false);
+    if (root) {
+      await removeAt(root, notesPathOf(path));
+      await removeAt(root, path);
+    }
+    const { [docId]: _gone, ...rest } = paths;
+    await putMeta(PATHS_KEY, rest);
+  } catch {
+    // Folder unavailable: nothing to remove.
   }
 }
 
@@ -76,9 +185,10 @@ export async function writeNotesToLibrary(doc: Doc, markdown: string): Promise<b
   try {
     const root = await libraryHandle(false);
     if (!root) return false;
-    const path = libraryPath(doc);
-    path[path.length - 1] = path[path.length - 1].replace(/\.[^.]+$/, '.notes.md');
-    await writeAt(root, path, markdown);
+    const paths = (await getMeta<PathMap>(PATHS_KEY)) ?? {};
+    const path = paths[doc.id];
+    if (!path) return false; // the document itself is not in the folder (yet)
+    await writeAt(root, notesPathOf(path), markdown);
     return true;
   } catch {
     return false;

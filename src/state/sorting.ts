@@ -8,9 +8,12 @@ import type { Doc, FileKind } from './types';
 import { actions, getState, today, uid } from './store';
 import { extract, kindFromName, UnsupportedFileError } from '../lib/extract';
 import { decide } from '../lib/sorter';
-import { putFile, putTexts } from '../lib/fileStore';
+import { deleteDocData, putFile, putTexts, requestPersistentStorage } from '../lib/fileStore';
 import { writeToLibrary } from '../lib/library';
 import { ACCEPTED_LABEL } from '../config';
+
+/** The file was read but the browser refused to store it (full disk, storage blocked). */
+class StorageError extends Error {}
 
 export type JobStatus = 'reading' | 'sorted' | 'review' | 'error';
 
@@ -120,8 +123,17 @@ export async function sortFiles(
         const d = decide(file, ex, { modules: st.modules, settings: st.settings, today: today(st), docs: st.docs });
         const module = forceModule ?? d.module;
         const id = uid('d');
-        await putFile(id, file);
-        await putTexts(id, ex.pages);
+        try {
+          await putFile(id, file);
+          await putTexts(id, ex.pages);
+        } catch (e) {
+          void deleteDocData(id).catch(() => undefined);
+          throw new StorageError(
+            e instanceof DOMException && e.name === 'QuotaExceededError'
+              ? 'Not enough space in the browser to store this file'
+              : "Couldn't store this file in the browser",
+          );
+        }
         const doc: Doc = {
           id,
           title: d.title,
@@ -162,7 +174,7 @@ export async function sortFiles(
         patchJob(job.id, {
           progress: 1,
           status: 'error',
-          message: err instanceof UnsupportedFileError ? err.message : "Couldn't read this file",
+          message: err instanceof UnsupportedFileError || err instanceof StorageError ? err.message : "Couldn't read this file",
         });
         return null;
       }
@@ -170,6 +182,7 @@ export async function sortFiles(
   );
 
   const docs = results.filter((d): d is Doc => !!d);
+  if (docs.length) requestPersistentStorage();
   return {
     batch,
     docs,

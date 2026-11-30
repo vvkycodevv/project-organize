@@ -6,18 +6,27 @@ import { openPdf } from '../lib/pdf';
 import { PaperPage } from './PaperPage';
 import './DocPreview.css';
 
-/** Cache of opened PDFs and page texts per document id (one per session). */
+/** Opened PDFs (most recently used last, at most MAX_PDFS) and page texts per document id. */
+const MAX_PDFS = 4;
 const pdfCache = new Map<string, Promise<PDFDocumentProxy | null>>();
 const textCache = new Map<string, Promise<string[] | null>>();
+
+const destroyPdf = (p: Promise<PDFDocumentProxy | null> | undefined) => void p?.then((d) => d?.loadingTask.destroy()).catch(() => undefined);
 
 export function loadPdf(doc: Doc): Promise<PDFDocumentProxy | null> {
   if (!doc.hasFile || doc.kind !== 'PDF') return Promise.resolve(null);
   let p = pdfCache.get(doc.id);
-  if (!p) {
+  if (p) pdfCache.delete(doc.id); // re-inserted below as the most recent
+  else
     p = getFile(doc.id)
       .then((b) => (b ? openPdf(b) : null))
       .catch(() => null);
-    pdfCache.set(doc.id, p);
+  pdfCache.set(doc.id, p);
+  // Keep memory bounded: older documents are closed (they reopen from storage if shown again).
+  while (pdfCache.size > MAX_PDFS) {
+    const [oldest, op] = pdfCache.entries().next().value as [string, Promise<PDFDocumentProxy | null>];
+    pdfCache.delete(oldest);
+    destroyPdf(op);
   }
   return p;
 }
@@ -35,6 +44,7 @@ export function loadTexts(doc: Doc): Promise<string[] | null> {
 
 /** Forget cached data (after a document is deleted or replaced). */
 export function forgetPreview(id: string) {
+  destroyPdf(pdfCache.get(id));
   pdfCache.delete(id);
   textCache.delete(id);
 }
@@ -89,7 +99,8 @@ export function DocPreview({ doc, page = 1, highlights, markers, showPageNumber 
       } else {
         const pages = await loadTexts(doc);
         if (cancelled) return;
-        setText(pages?.[page - 1] ?? '');
+        if (!pages) return setMode('error');
+        setText(pages[page - 1] ?? '');
         setMode('text');
       }
     })().catch(() => !cancelled && setMode('error'));
@@ -98,7 +109,16 @@ export function DocPreview({ doc, page = 1, highlights, markers, showPageNumber 
     };
   }, [doc, page]);
 
-  if (mode === 'placeholder' || mode === 'error') {
+  if (mode === 'error') {
+    return (
+      <PaperPage className={className} pageNumber={showPageNumber ? page : undefined}>
+        <div className="text-page text-page--empty" role="note">
+          Couldn't open this file. Drop it again to bring it back.
+        </div>
+      </PaperPage>
+    );
+  }
+  if (mode === 'placeholder') {
     return (
       <PaperPage
         className={className}

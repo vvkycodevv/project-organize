@@ -281,7 +281,7 @@ export function NotesPanel({ doc, page, pins, onGoToPage }: { doc: Doc; page: nu
       )}
 
       <div className="viewer-notes__footer">
-        <span>Saved next to the file</span>
+        <span>Saved with this document</span>
         <span className="viewer-notes__spacer" />
         <button type="button" className="viewer-notes__export" disabled={!doc.notes.length} onClick={exportMd}>
           Export as .md

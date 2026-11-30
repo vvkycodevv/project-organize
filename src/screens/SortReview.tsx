@@ -9,7 +9,7 @@ import { fmtDate, parseDisplayDate, plural } from '../lib/dates';
 import { writeToLibrary } from '../lib/library';
 import { kindLabel } from '../lib/sorter';
 import { useSorting, type SortJob } from '../state/sorting';
-import { actions, findModule, moduleColor, suggestedDocs, unsortedDocs, useAppState, useToday } from '../state/store';
+import { actions, findModule, moduleColor, suggestedDocs, unsortedDocs, useAppState, useToday, DEFAULT_SETTINGS } from '../state/store';
 import { showToast, useCornerOwl } from '../state/ui';
 import type { AppState, Doc, Module } from '../state/types';
 import './SortReview.css';
@@ -107,8 +107,9 @@ export function SortReview() {
       return;
     }
     const isNew = !doc.module;
-    if (isNew) actions.updateDoc(doc.id, { ...values, confirmed: true, isNew: true });
-    else actions.confirmDoc(doc.id, values);
+    // The owl's reason no longer applies once the student chose the module ("You filed it in …").
+    if (isNew) actions.updateDoc(doc.id, { ...values, confirmed: true, isNew: true, reason: '' });
+    else actions.confirmDoc(doc.id, values.module !== doc.module ? { ...values, reason: '' } : values);
     void writeToLibrary({ ...doc, ...values, confirmed: true });
     forget([doc.id]);
     showToast({ text: `Filed to ${values.module} > ${fmtDate(values.date)} > ${values.title}`, actionLabel: 'View', actionTo: `/doc/${doc.id}` });
@@ -127,7 +128,7 @@ export function SortReview() {
     const filed: Doc[] = [];
     for (const doc of suggested) {
       const values = resolved(doc)!;
-      patches[doc.id] = values;
+      patches[doc.id] = values.module !== doc.module ? { ...values, reason: '' } : values;
       filed.push({ ...doc, ...values, confirmed: true });
     }
     actions.confirmAll(patches);
@@ -138,7 +139,7 @@ export function SortReview() {
         waiting.push(doc);
         continue;
       }
-      actions.updateDoc(doc.id, { ...values, confirmed: true, isNew: true });
+      actions.updateDoc(doc.id, { ...values, confirmed: true, isNew: true, reason: '' });
       filed.push({ ...doc, ...values, confirmed: true });
     }
     for (const doc of filed) void writeToLibrary(doc);
@@ -353,13 +354,17 @@ function ReviewRow({ doc, draft, modules, selected, unsorted, showErrors, onPatc
 
 /** Filing Preview (66:2481): Module > Date > Title for every row, as it will land in the library. */
 function FilingPreview({ state, docs, draftOf }: { state: AppState; docs: Doc[]; draftOf: (d: Doc) => Draft }) {
+  const libraryFolder = state.settings.libraryLabel !== DEFAULT_SETTINGS.libraryLabel ? state.settings.libraryLabel : null;
   return (
     <section className="sort-review__filing" aria-labelledby="sort-review-filing">
       <div className="sort-review__filing-head">
         <h2 id="sort-review-filing" className="sort-review__filing-title">
           Where they'll be filed
         </h2>
-        <p className="sort-review__filing-sub">Module {'>'} Date {'>'} Title, in your library folder on this computer</p>
+        <p className="sort-review__filing-sub">
+          Module {'>'} Date {'>'} Title
+          {libraryFolder ? `, also saved in ${libraryFolder}` : ', kept in this browser'}
+        </p>
       </div>
       <ul className="sort-review__paths">
         {docs.map((doc) => {

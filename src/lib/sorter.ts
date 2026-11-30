@@ -202,10 +202,12 @@ export function decide(file: File, ex: Extracted, ctx: SortContext): SortDecisio
   if (best && confident) {
     const bits: string[] = [];
     const code = best.m.code;
+    // Scoring also reads the file name; the explanation only claims what the file's own text says.
+    const inText = scoreModule(best.m, [], `${ex.heading ?? ''}\n${ex.pages.slice(0, 3).join('\n')}`, []).signals;
     if (best.signals.codeInName) bits.push(tokens[0]?.toUpperCase().startsWith(code) ? `the file name starts with ${code}` : `the file name contains ${code}`);
-    if (best.signals.codeInText) bits.push(`the first page mentions ${code}`);
-    else if (best.signals.nameInText) bits.push(`the text mentions ${best.m.name}`);
-    if (!best.signals.codeInName && best.signals.keywords.length) bits.push(`the text talks about ${best.signals.keywords.slice(0, 2).join(' and ')}`);
+    if (inText.codeInText) bits.push(`the first page mentions ${code}`);
+    else if (inText.nameInText) bits.push(`the text mentions ${best.m.name}`);
+    if (!best.signals.codeInName && inText.keywords.length) bits.push(`the text talks about ${inText.keywords.slice(0, 2).join(' and ')}`);
     const sentence = `${bits.join(' and ') || `it looks like ${best.m.name}`}, so it went to ${code} (${dateWhy}).`;
     reason = sentence[0].toUpperCase() + sentence.slice(1);
   } else if (best) {

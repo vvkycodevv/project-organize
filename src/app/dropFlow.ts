@@ -40,11 +40,11 @@ export function summarise(r: BatchResult): { text: string; actionLabel: string; 
   }
   if (!parts.length) parts.push('Nothing to sort');
   const text = parts.join(' · ');
-  // Review when something waits for a module, the Unsorted list (Sort Review) when files only
-  // went there, the Drop page when only skipped files need explaining, else the timeline.
+  // Review when something waits for a module; the Drop page whenever a file was skipped (it says
+  // why); the Unsorted list (Sort Review) when files only went there; else the timeline.
   if (r.review.length && !toFolder) return { text, actionLabel: 'Review', actionTo: '/review' };
+  if (r.errors.length) return { text, actionLabel: 'Details', actionTo: '/drop' };
   if (r.review.length && !r.sorted.length) return { text, actionLabel: 'Show', actionTo: '/review' };
-  if (r.errors.length && !r.sorted.length) return { text, actionLabel: 'Details', actionTo: '/drop' };
   return { text, actionLabel: 'View', actionTo: '/timeline' };
 }
 
@@ -84,11 +84,15 @@ export async function eatFiles(files: File[]) {
   const toFolder = getState().settings.unplaceable === 'folder';
   const waiting = toFolder ? 0 : result.review.length;
   const parked = toFolder ? result.review.length : 0;
-  if (waiting && !result.sorted.length) overrideOwl('confused', 'Not sure where this one goes.\nHelp me out?');
+  const skipped = result.errors.length;
+  const filed = result.sorted.length;
+  // The owl says what really happened: it never claims "All sorted" when a file was skipped.
+  if (waiting && !filed) overrideOwl('confused', waiting === 1 ? 'Not sure where this one goes.\nHelp me out?' : 'Not sure where these go.\nHelp me out?');
   else if (waiting) overrideOwl('sorted', `Yum. ${plural(waiting, 'file')} still need${waiting === 1 ? 's' : ''} you`);
-  else if (parked && !result.sorted.length) overrideOwl('sorted', `Filed ${parked === 1 ? 'it' : 'them'} in Unsorted for now`);
+  else if (skipped && !filed && !parked) overrideOwl('confused', skipped === 1 ? "Hmm, I can't read that one" : `Hmm, I couldn't read those ${skipped} files`);
+  else if (skipped) overrideOwl('sorted', `Filed ${filed + parked}. I couldn't read ${skipped}`);
+  else if (parked && !filed) overrideOwl('sorted', `Filed ${parked === 1 ? 'it' : 'them'} in Unsorted for now`);
   else if (parked) overrideOwl('sorted', `Yum. ${parked} went to Unsorted`);
-  else if (result.errors.length && !result.sorted.length && !result.review.length) overrideOwl('confused', "Hmm, I can't read that one");
   else overrideOwl('sorted', 'Yum. All sorted');
   return result;
 }

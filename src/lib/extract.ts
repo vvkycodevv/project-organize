@@ -110,9 +110,14 @@ async function extractPptx(file: File): Promise<Extracted> {
 
 async function extractPdf(file: File): Promise<Extracted> {
   const doc = await openPdf(file);
-  const pages = await pdfPageTexts(doc);
-  const firstLine = pages[0]?.split('\n').find((l) => l.trim().length > 2);
-  return { kind: 'PDF', pages, heading: sensibleHeading(firstLine), pageCount: doc.numPages };
+  try {
+    const pages = await pdfPageTexts(doc);
+    const firstLine = pages[0]?.split('\n').find((l) => l.trim().length > 2);
+    return { kind: 'PDF', pages, heading: sensibleHeading(firstLine), pageCount: doc.numPages };
+  } finally {
+    // Extraction is done with this copy; the viewer opens its own when needed.
+    void doc.loadingTask.destroy();
+  }
 }
 
 export async function extract(file: File): Promise<Extracted> {

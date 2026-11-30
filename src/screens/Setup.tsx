@@ -5,7 +5,7 @@ import { Field, Input } from '../components/Input';
 import { BrandBar } from '../components/TopBar';
 import { Owl, type OwlMood } from '../components/Owl/Owl';
 import { SpeechBubble } from '../components/SpeechBubble';
-import { fmtDate, parseDisplayDate } from '../lib/dates';
+import { fmtDate, parseDisplayDate, parseWeeks } from '../lib/dates';
 import { usePrefersReducedMotion } from '../lib/usePrefersReducedMotion';
 import { useRouteFocus, useScreenTitle } from '../lib/useScreenFocus';
 import { cleanCode, cycleColor, nextModuleColor, suggestCode } from '../lib/modules';
@@ -70,17 +70,20 @@ function Heading({ step, title, sub }: { step: 1 | 2; title: string; sub: string
 
 // ---------- 2.2 step 1: semester ----------
 
-type SemesterKey = 'university' | 'semesterName' | 'start';
-const SEMESTER_FIELDS: { key: SemesterKey; label: string; placeholder?: string; autoComplete: string }[] = [
+type SemesterKey = 'university' | 'semesterName' | 'start' | 'weeks';
+const SEMESTER_FIELDS: { key: SemesterKey; label: string; placeholder?: string; autoComplete: string; numeric?: boolean }[] = [
   { key: 'university', label: 'University', placeholder: 'e.g. HSLU', autoComplete: 'organization' },
   { key: 'semesterName', label: 'Semester', placeholder: 'e.g. Autumn 2026', autoComplete: 'off' },
   { key: 'start', label: 'Semester start date', placeholder: 'dd/mm/yyyy', autoComplete: 'off' },
+  { key: 'weeks', label: 'Weeks in the semester', placeholder: 'e.g. 14', autoComplete: 'off', numeric: true },
 ];
+
 
 function semesterError(key: SemesterKey, value: string): string | undefined {
   const v = value.trim();
   if (key === 'university') return v ? undefined : 'Enter your university.';
   if (key === 'semesterName') return v ? undefined : 'Enter your semester, for example Autumn 2026.';
+  if (key === 'weeks') return !v ? 'Enter how many weeks the semester has.' : parseWeeks(v) ? undefined : 'Use a whole number from 1 to 30, for example 14.';
   if (!v) return 'Enter the first day of the semester.';
   return parseDisplayDate(v) ? undefined : 'Use the format dd/mm/yyyy, for example 14/09/2026.';
 }
@@ -89,7 +92,13 @@ function SemesterStep() {
   const navigate = useNavigate();
   const [values, setValues] = useState<Record<SemesterKey, string>>(() => {
     const s = getState().settings;
-    return { university: s.university, semesterName: s.semesterName, start: s.semesterStart ? fmtDate(s.semesterStart) : '' };
+    // Blank for a new library; Back from step 2 shows what was entered.
+    return {
+      university: s.university,
+      semesterName: s.semesterName,
+      start: s.semesterStart ? fmtDate(s.semesterStart) : '',
+      weeks: s.semesterStart ? String(s.semesterWeeks) : '',
+    };
   });
   const [errors, setErrors] = useState<Partial<Record<SemesterKey, string>>>({});
   const inputs = useRef<Partial<Record<SemesterKey, HTMLInputElement | null>>>({});
@@ -118,6 +127,7 @@ function SemesterStep() {
       university: values.university.trim(),
       semesterName: values.semesterName.trim(),
       semesterStart: parseDisplayDate(values.start)!,
+      semesterWeeks: parseWeeks(values.weeks)!,
     });
     // Onboarding steps replace each other, so browser Back after setup never lands on a finished step.
     navigate('/setup/modules', { replace: true });
@@ -146,6 +156,7 @@ function SemesterStep() {
                   aria-required="true"
                   placeholder={f.placeholder}
                   autoComplete={f.autoComplete}
+                  inputMode={f.numeric ? 'numeric' : undefined}
                 />
               )}
             </Field>

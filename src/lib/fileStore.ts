@@ -25,14 +25,25 @@ function open(): Promise<IDBDatabase> {
   return dbPromise;
 }
 
+/**
+ * Runs one request and settles when the transaction commits. A request can succeed and its
+ * transaction still abort (a full disk raises QuotaExceededError at commit), so success is
+ * only reported once the data is really stored.
+ */
 async function tx<T>(store: string, mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> {
   const db = await open();
   return new Promise<T>((resolve, reject) => {
     const t = db.transaction(store, mode);
     const req = fn(t.objectStore(store));
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
+    t.oncomplete = () => resolve(req.result);
+    t.onabort = () => reject(t.error ?? req.error ?? new DOMException('Storage transaction aborted', 'AbortError'));
+    t.onerror = () => reject(t.error ?? req.error);
   });
+}
+
+/** Ask the browser not to evict stored files under storage pressure (granted silently in most browsers). */
+export function requestPersistentStorage() {
+  void navigator.storage?.persist?.().catch(() => undefined);
 }
 
 export async function putFile(id: string, file: Blob): Promise<void> {

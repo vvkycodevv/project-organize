@@ -6,6 +6,7 @@ import { useRef, useSyncExternalStore } from 'react';
 import type { AppState, Doc, Module, Note, Settings } from './types';
 import { todayISO } from '../lib/dates';
 import { deleteDocData } from '../lib/fileStore';
+import { removeFromLibrary, writeToLibrary } from '../lib/library';
 
 const STORAGE_KEY = 'nameless:v1';
 /**
@@ -220,6 +221,8 @@ export const actions = {
         docs: nextCode === code ? s.docs : s.docs.map((d) => (d.module === code ? { ...d, module: nextCode } : d)),
       };
     });
+    // A new code is a new folder name: move the module's files along in the library folder.
+    if (patch.code && patch.code !== code) for (const d of state.docs.filter((x) => x.module === patch.code)) void writeToLibrary(d);
   },
 
   archiveModule(code: string, archived = true) {
@@ -247,6 +250,7 @@ export const actions = {
 
   async deleteDoc(id: string) {
     setState((s) => ({ ...s, docs: s.docs.filter((d) => d.id !== id) }));
+    await removeFromLibrary(id);
     try {
       await deleteDocData(id);
     } catch {

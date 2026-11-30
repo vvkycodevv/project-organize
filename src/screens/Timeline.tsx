@@ -240,7 +240,7 @@ function TimelineArea({
           to={`/doc/${d.id}`}
           className={`tl__tile${on ? ' tl__tile--on' : ''}`}
           style={{ '--c': c } as CSSProperties}
-          aria-label={`${d.title}, ${d.module}, ${fmtDate(d.date)}`}
+          aria-label={`${d.kind}: ${d.title}, ${d.module}, ${fmtDate(d.date)}`}
           tabIndex={interactive ? 0 : -1}
           aria-describedby={on ? tipId : undefined}
           onPointerEnter={(e) => {
@@ -269,7 +269,7 @@ function TimelineArea({
         className="tl__tile tl__tile--more"
         onClick={() => onSelectWeek(col.week)}
         tabIndex={interactive ? 0 : -1}
-        aria-label={`${stack.overflow} more in week ${col.week}`}
+        aria-label={`+${stack.overflow}, ${stack.overflow} more in week ${col.week}`}
       >
         +{stack.overflow}
       </button>
@@ -318,7 +318,7 @@ function TimelineArea({
               onClick={() => onSelectWeek(c.week)}
               tabIndex={interactive && !empty ? 0 : -1}
               aria-pressed={c.week === selectedWeek}
-              aria-label={`Week ${c.week}, ${c.all.length} documents`}
+              aria-label={`W${c.week}, week ${c.week}, ${c.all.length} ${c.all.length === 1 ? 'document' : 'documents'}`}
             >
               <span className="tl__col-label">W{c.week}</span>
             </button>

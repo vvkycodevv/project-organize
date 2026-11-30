@@ -270,7 +270,7 @@ function About({
 
         {mdNotes.length > 0 && (
           <div className="module-view__notes">
-            <p className="module-view__label">Notes in this module</p>
+            <p className="module-view__label">Markdown files</p>
             <ul>
               {mdNotes.map((d) => (
                 <li key={d.id}>

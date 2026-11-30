@@ -8,7 +8,7 @@ import { ModuleSelect } from '../components/ModuleSelect';
 import { APP_NAME } from '../config';
 import { fmtDate, fmtSize, parseDisplayDate, plural } from '../lib/dates';
 import { libraryPath, writeToLibrary } from '../lib/library';
-import { actions, activeModules, docById, getState, moduleColor, useAppState } from '../state/store';
+import { actions, activeModules, DEFAULT_SETTINGS, docById, getState, moduleColor, useAppState } from '../state/store';
 import type { AppState, Doc } from '../state/types';
 import { showToast, useCornerOwl } from '../state/ui';
 import { latestNote } from './doc/notes';
@@ -62,9 +62,10 @@ function DetailsBody({ doc, state }: { doc: Doc; state: AppState }) {
   const hasErrors = Object.values(errors).some(Boolean);
   const err = (k: keyof typeof errors) => (showErrors ? errors[k] : null);
 
-  // Location is computed live from the form, like the library folder will be.
+  // With a library folder: the real path (computed live from the form). Without: the Module > Date > Title order.
   const [locModule, locDate, locFile] = libraryPath({ module, date: isoDate ?? doc.date, title: title.trim() || doc.title, kind: doc.kind });
-  const location = `Library > ${locModule} > ${fmtDate(locDate)} > ${locFile}`;
+  const folder = state.settings.libraryLabel !== DEFAULT_SETTINGS.libraryLabel ? state.settings.libraryLabel : null;
+  const location = folder ? `${folder} / ${locModule} / ${locDate} / ${locFile}` : `${locModule} › ${fmtDate(locDate)} › ${title.trim() || doc.title}`;
 
   const color = moduleColor(state, doc.module);
   const latest = latestNote(doc);
@@ -82,7 +83,7 @@ function DetailsBody({ doc, state }: { doc: Doc; state: AppState }) {
     let name = fileName.trim();
     const ext = extOf(doc.fileName);
     if (ext && !name.toLowerCase().endsWith(ext.toLowerCase())) name += ext;
-    actions.updateDoc(doc.id, { title: title.trim(), module, date: isoDate, fileName: name, confirmed: true });
+    actions.updateDoc(doc.id, { title: title.trim(), module, date: isoDate, fileName: name, confirmed: true, ...(module !== doc.module ? { reason: '' } : {}) });
     const updated = docById(getState(), doc.id);
     if (updated) void writeToLibrary(updated);
     showToast({ text: `Saved to ${module} · ${fmtDate(isoDate)}` }, 4000);
@@ -203,7 +204,7 @@ function DetailsBody({ doc, state }: { doc: Doc; state: AppState }) {
               />
             )}
           </Field>
-          <Field label="Location" id="details-location">
+          <Field label={folder ? 'Location' : 'Filed as'} id="details-location">
             {(fid) => <Input id={fid} className="details__location" value={location} readOnly aria-readonly="true" title={location} />}
           </Field>
 
@@ -253,7 +254,7 @@ function DetailsBody({ doc, state }: { doc: Doc; state: AppState }) {
 
           <div className="details__why">
             <p className="details__why-title">Why it was sorted here</p>
-            <p className="details__why-text">{doc.reason || `You filed it in ${doc.module ?? 'no module yet'}.`}</p>
+            <p className="details__why-text">{doc.reason || (doc.module ? `You filed it in ${doc.module} yourself.` : 'It is waiting for you to pick a module.')}</p>
           </div>
 
           <div className="details__notes">

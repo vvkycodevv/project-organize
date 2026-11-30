@@ -157,3 +157,28 @@
     display: none;
   }
 }
+
+/* Small windows and high zoom (250% and more): the switch joins the row instead of floating
+   over Search and Settings, and below 480px it gets its own row. */
+@media (max-width: 600px) {
+  .view-switch {
+    position: static;
+    transform: none;
+  }
+}
+@media (max-width: 480px) {
+  :root {
+    --topbar-h: 120px;
+  }
+  .topbar {
+    flex-wrap: wrap;
+    height: auto;
+    row-gap: 8px;
+    padding-top: 12px;
+    padding-bottom: 12px;
+  }
+  .view-switch {
+    order: 10;
+    margin: 0 auto;
+  }
+}

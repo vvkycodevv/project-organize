@@ -89,3 +89,9 @@ export function fmtSize(bytes: number): string {
 export function plural(n: number, one: string, many = `${one}s`): string {
   return `${n} ${n === 1 ? one : many}`;
 }
+
+/** Whole number of semester weeks, 1 to 30; null when it isn't one. */
+export function parseWeeks(v: string): number | null {
+  const n = Number(v.trim());
+  return v.trim() !== '' && Number.isInteger(n) && n >= 1 && n <= 30 ? n : null;
+}

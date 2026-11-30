@@ -194,6 +194,15 @@
   gap: 8px;
   min-width: 0;
 }
+.settings__library-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+.settings__stop-folder {
+  font-size: 13px;
+}
 /* The button drops below the field when the card is too narrow to show the full path */
 .settings__library .input {
   flex: 1 1 260px;

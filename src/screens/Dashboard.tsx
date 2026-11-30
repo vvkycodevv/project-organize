@@ -107,7 +107,8 @@ export function Dashboard({ active }: { active: boolean }) {
         <div className="dash__module-cards">
           {modules.map((m) => {
             const mine = docs.filter((d) => d.module === m.code);
-            const last = mine.reduce<string | null>((a, d) => (!a || d.date > a ? d.date : a), null);
+            // "Last added" is when a file was added (dropped), not its lecture date.
+            const last = mine.reduce<string | null>((a, d) => (!a || d.droppedAt > a ? d.droppedAt : a), null);
             return (
               <Link key={m.code} to={`/modules/${m.code}`} className="dash__module-card">
                 <span className="dash__module-code">
@@ -162,7 +163,8 @@ function ThisWeek({ today }: { today: string }) {
     () =>
       Array.from({ length: 7 }, (_, i) => {
         const iso = addDays(start, i);
-        const mods = [...new Set(docs.filter((d) => d.date === iso).map((d) => d.module!))];
+        // Dots mark what was dropped that day, the same files the day list below shows.
+        const mods = [...new Set(docs.filter((d) => d.droppedAt === iso).map((d) => d.module!))];
         return { iso, mods };
       }),
     [start, docs],
