@@ -7,7 +7,7 @@ import { ModuleChip } from '../components/ModuleChip';
 import { Owl } from '../components/Owl/Owl';
 import { fmtDate, plural } from '../lib/dates';
 import { allTexts } from '../lib/fileStore';
-import { activeModules, useAppState, useToday } from '../state/store';
+import { activeModules, byRecentlyOpened, useAppState, useToday } from '../state/store';
 import type { FileKind } from '../state/types';
 import { useCornerOwl } from '../state/ui';
 import {
@@ -81,7 +81,7 @@ export function Search() {
     const filtered = applyFilters(allDocs, filters, rangeFrom ? [rangeFrom, rangeTo] : null);
     if (deferredQuery.trim()) return searchDocs(filtered, allModules, texts ?? new Map(), deferredQuery);
     // Empty query: recently opened / added documents (or everything the filters allow).
-    const recent = filtered.sort((a, b) => (b.lastOpenedAt ?? '').localeCompare(a.lastOpenedAt ?? '') || b.addedAt - a.addedAt);
+    const recent = filtered.sort(byRecentlyOpened);
     return (filtersOn ? recent : recent.slice(0, RECENT_LIMIT)).map((doc) => ({ doc, score: 0, matches: [], fieldMatch: null, previewPage: 1 }));
   }, [allDocs, allModules, filters, rangeFrom, rangeTo, texts, deferredQuery, filtersOn]);
 

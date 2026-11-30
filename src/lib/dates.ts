@@ -2,13 +2,22 @@
 
 const DAY = 86_400_000;
 
+/**
+ * A local date. `new Date(y, m, d)` reads years 0 to 99 as 1900 to 1999, so the year is set on its own.
+ */
+function localDate(y: number, monthIndex: number, day: number): Date {
+  const d = new Date(2000, 0, 1);
+  d.setFullYear(y, monthIndex, day);
+  return d;
+}
+
 export function parseISO(iso: string): Date {
   const [y, m, d] = iso.split('-').map(Number);
-  return new Date(y, (m || 1) - 1, d || 1);
+  return localDate(y, (m || 1) - 1, d || 1);
 }
 
 export function toISO(d: Date): string {
-  const y = d.getFullYear();
+  const y = String(d.getFullYear()).padStart(4, '0');
   const m = String(d.getMonth() + 1).padStart(2, '0');
   const day = String(d.getDate()).padStart(2, '0');
   return `${y}-${m}-${day}`;
@@ -20,22 +29,55 @@ export function fmtDate(iso: string): string {
   return `${d}/${m}/${y}`;
 }
 
-/** Parse "dd/mm/yyyy" (also accepts dd.mm.yyyy and yyyy-mm-dd). Returns ISO or null. */
-export function parseDisplayDate(text: string): string | null {
+export interface YearRange {
+  min: number;
+  max: number;
+}
+/** Years a document date can have. Anything else is a typo (0026 for 2026). */
+export const DOC_YEARS: YearRange = { min: 1970, max: 2100 };
+/** Years a semester can start in. */
+export const SEMESTER_YEARS: YearRange = { min: 2000, max: 2100 };
+
+export const DATE_FORMAT_HINT = 'Use the format dd/mm/yyyy, for example 14/09/2026.';
+
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+function daysInMonth(y: number, month: number): number {
+  if (month === 2) return (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0 ? 29 : 28;
+  return [4, 6, 9, 11].includes(month) ? 30 : 31;
+}
+
+/**
+ * Read a typed date: "dd/mm/yyyy" (also dd.mm.yyyy, dd-mm-yyyy and yyyy-mm-dd).
+ * Returns the ISO date, or a short sentence that says what to fix.
+ */
+export function readDate(text: string, years: YearRange = DOC_YEARS): { iso: string; error: null } | { iso: null; error: string } {
   const t = text.trim();
-  let m = t.match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{4})$/);
-  if (m) {
-    const d = new Date(Number(m[3]), Number(m[2]) - 1, Number(m[1]));
-    if (d.getDate() !== Number(m[1]) || d.getMonth() !== Number(m[2]) - 1) return null;
-    return toISO(d);
-  }
-  m = t.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
-  if (m) {
-    const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
-    if (d.getDate() !== Number(m[3]) || d.getMonth() !== Number(m[2]) - 1) return null;
-    return toISO(d);
-  }
-  return null;
+  let y: string, mo: string, d: string;
+  let m = t.match(/^(\d{1,2})[./-](\d{1,2})[./-](\d+)$/);
+  if (m) [, d, mo, y] = m;
+  else if ((m = t.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/))) [, y, mo, d] = m;
+  else return { iso: null, error: DATE_FORMAT_HINT };
+  const fail = (error: string) => ({ iso: null, error });
+  if (y.length !== 4) return fail('Write the year with 4 digits, for example 14/09/2026.');
+  const year = Number(y);
+  const month = Number(mo);
+  const day = Number(d);
+  if (year < years.min || year > years.max) return fail(`Check the year, for example ${new Date().getFullYear()}.`);
+  if (month < 1 || month > 12) return fail('Check the month. It goes from 01 to 12.');
+  const last = daysInMonth(year, month);
+  if (day < 1 || day > last) return fail(`${MONTHS[month - 1]} ${year} has ${last} days. Check the day.`);
+  return { iso: `${y}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`, error: null };
+}
+
+/** Parse "dd/mm/yyyy" (also accepts dd.mm.yyyy and yyyy-mm-dd). Returns ISO or null. */
+export function parseDisplayDate(text: string, years: YearRange = DOC_YEARS): string | null {
+  return readDate(text, years).iso;
+}
+
+/** What is wrong with a typed date, or null when it is a real date. */
+export function dateError(text: string, years: YearRange = DOC_YEARS): string | null {
+  return readDate(text, years).error;
 }
 
 export function addDays(iso: string, days: number): string {

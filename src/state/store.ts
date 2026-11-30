@@ -4,7 +4,7 @@
  */
 import { useRef, useSyncExternalStore } from 'react';
 import type { AppState, Doc, Module, Note, Settings } from './types';
-import { todayISO } from '../lib/dates';
+import { semesterWeek, todayISO, weekStart } from '../lib/dates';
 import { deleteDocData } from '../lib/fileStore';
 import { removeFromLibrary, writeToLibrary } from '../lib/library';
 
@@ -52,22 +52,15 @@ export const DEFAULT_SETTINGS: Settings = {
   titleFrom: 'heading',
   speechBubbles: true,
   cornerOwl: true,
-  appearance: 'dark',
+  appearance: 'system',
   libraryLabel: 'Browser storage on this computer',
 };
 
 export function emptyState(): AppState {
-  return { version: 1, onboarded: false, settings: { ...DEFAULT_SETTINGS }, modules: [], docs: [] };
+  return { version: 1, libraryId: uid('lib'), onboarded: false, settings: { ...DEFAULT_SETTINGS }, modules: [], docs: [] };
 }
 
-function load(): AppState {
-  try {
-    return parse(localStorage.getItem(STORAGE_KEY));
-  } catch {
-    return emptyState();
-  }
-}
-
+/** Saved JSON to state, as stored (the "· new" flags included). */
 function parse(raw: string | null): AppState {
   try {
     if (!raw) return emptyState();
@@ -75,32 +68,100 @@ function parse(raw: string | null): AppState {
     if (parsed.version !== 1) return emptyState();
     return {
       ...parsed,
+      // Libraries saved before ids existed get the same fixed id in every tab.
+      libraryId: typeof parsed.libraryId === 'string' ? parsed.libraryId : 'lib_saved',
       account: hasSession() ? parsed.account : undefined,
       settings: { ...DEFAULT_SETTINGS, ...parsed.settings },
-      // "· new" highlights only last for the session in which the files were dropped
-      docs: parsed.docs.map((d) => (d.isNew ? { ...d, isNew: false } : d)),
     };
   } catch {
     return emptyState();
   }
 }
 
+/** The stored JSON, or null when there is none or storage is blocked. */
+function readStored(): string | null {
+  try {
+    return localStorage.getItem(STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+/** What this tab last wrote to storage or adopted from it. */
+let lastRaw: string | null = readStored();
+
+/** This tab's saves are "TAB.1", "TAB.2", …; the state keeps the last few ids of whoever saved. */
+const TAB = Math.random().toString(36).slice(2, 8);
+let seq = 0;
+const RECENT_WRITES = 50;
+
+function stamp(s: AppState): AppState {
+  seq++;
+  return { ...s, writes: [...(s.writes ?? []).slice(-(RECENT_WRITES - 1)), `${TAB}.${seq}`] };
+}
+
+/**
+ * Changes made here that another tab may not have seen yet. When two tabs save in the same moment, one
+ * save replaces the other; the tab whose change is missing makes it again on top of what is stored.
+ */
+let pending: { seq: number; at: number; fn: (s: AppState) => AppState }[] = [];
+
+/** The newest of this tab's saves that a stored state includes (this tab's saves build on each other). */
+function newestOwnWrite(s: AppState): number {
+  let n = 0;
+  for (const w of s.writes ?? []) if (w.startsWith(`${TAB}.`)) n = Math.max(n, Number(w.slice(TAB.length + 1)));
+  return n;
+}
+
+function load(): AppState {
+  const s = parse(lastRaw);
+  // "· new" highlights only last for the session (tab) in which the files were dropped.
+  return { ...s, docs: s.docs.map((d) => (d.isNew ? { ...d, isNew: false } : d)) };
+}
+
 let state: AppState = load();
 const listeners = new Set<() => void>();
+const notify = () => listeners.forEach((l) => l());
+
+/**
+ * Adopt what is stored now if another tab changed it since this tab last wrote or read it.
+ * Reads the current value, not a storage event's snapshot, which can be older when two tabs write at once.
+ * The "· new" highlights are this tab's own: they are kept, and another tab's are not taken over.
+ */
+function syncFromStorage(): boolean {
+  const raw = readStored();
+  if (raw === lastRaw || raw === null) return false;
+  lastRaw = raw;
+  const next = parse(raw);
+  // Another tab started a new library (a sign-in): nothing from the previous one carries over.
+  const sameLibrary = next.libraryId === state.libraryId;
+  const mine = new Set(sameLibrary ? state.docs.filter((d) => d.isNew).map((d) => d.id) : []);
+  state = { ...next, docs: next.docs.map((d) => (!!d.isNew === mine.has(d.id) ? d : { ...d, isNew: mine.has(d.id) })) };
+  const included = newestOwnWrite(next);
+  const now = Date.now();
+  pending = sameLibrary ? pending.filter((p) => p.seq > included && now - p.at < 10_000) : [];
+  if (pending.length) {
+    // Another tab saved at the same moment, over these changes: make them again on the stored library.
+    state = stamp(pending.reduce((s, p) => p.fn(s), state));
+    pending = pending.map((p) => ({ ...p, seq }));
+    persist();
+  }
+  return true;
+}
 
 // Another tab changed the library: adopt it, so this tab never writes an older copy back over it.
 if (typeof window !== 'undefined') {
   window.addEventListener('storage', (e) => {
     if (e.key !== STORAGE_KEY || e.storageArea !== localStorage) return;
-    const next = parse(e.newValue);
-    state = { ...next, account: hasSession() ? next.account : undefined };
-    listeners.forEach((l) => l());
+    if (syncFromStorage()) notify();
   });
 }
 
 function persist() {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    const raw = JSON.stringify(state);
+    localStorage.setItem(STORAGE_KEY, raw);
+    lastRaw = raw;
   } catch {
     // Storage full or blocked: the session keeps working in memory.
   }
@@ -110,10 +171,30 @@ export function getState(): AppState {
   return state;
 }
 
+/**
+ * Change the state and save it. An updater function runs on the latest stored library, so a change
+ * another tab saved a moment ago (before its storage event arrived here) is not written over.
+ */
 export function setState(next: AppState | ((s: AppState) => AppState)) {
-  state = typeof next === 'function' ? next(state) : next;
+  if (typeof next === 'function') {
+    const library = state.libraryId;
+    if (syncFromStorage() && state.libraryId !== library) {
+      // Another tab has just started a new library: this change was meant for the previous one.
+      notify();
+      return;
+    }
+    state = stamp(next(state));
+    // A save no other tab has replaced within a few seconds is safe (storage events take milliseconds).
+    const now = Date.now();
+    pending = pending.filter((p) => now - p.at < 10_000);
+    pending.push({ seq, at: now, fn: next });
+  } else {
+    // A whole new library replaces whatever this tab was still waiting to confirm.
+    state = stamp(next);
+    pending = [];
+  }
   persist();
-  listeners.forEach((l) => l());
+  notify();
 }
 
 function subscribe(l: () => void) {
@@ -144,8 +225,53 @@ export function today(s: AppState = state): string {
   return s.settings.demoToday ?? todayISO();
 }
 
+// The real date changes at midnight without any write to the store: tell the screens that show "today".
+const dayListeners = new Set<() => void>();
+let dayTimer: number | undefined;
+let knownDay = '';
+
+function checkDay() {
+  const d = todayISO();
+  if (d === knownDay) return;
+  knownDay = d;
+  dayListeners.forEach((l) => l());
+}
+
+function armMidnight() {
+  window.clearTimeout(dayTimer);
+  const now = new Date();
+  const next = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 1);
+  dayTimer = window.setTimeout(() => {
+    checkDay();
+    armMidnight();
+  }, next.getTime() - now.getTime());
+}
+
+function subscribeToday(l: () => void) {
+  if (!dayListeners.size) {
+    knownDay = todayISO();
+    armMidnight();
+    // Timers stall while the computer sleeps: check again when the tab is looked at.
+    document.addEventListener('visibilitychange', checkDay);
+    window.addEventListener('focus', checkDay);
+  }
+  dayListeners.add(l);
+  listeners.add(l);
+  return () => {
+    listeners.delete(l);
+    dayListeners.delete(l);
+    if (dayListeners.size) return;
+    window.clearTimeout(dayTimer);
+    document.removeEventListener('visibilitychange', checkDay);
+    window.removeEventListener('focus', checkDay);
+  };
+}
+
+const getToday = () => today();
+
+/** Today's date (ISO), the demo date in demo scenarios. Updates at midnight. */
 export function useToday(): string {
-  return useStore((s) => s.settings.demoToday ?? todayISO());
+  return useSyncExternalStore(subscribeToday, getToday, getToday);
 }
 
 export function activeModules(s: AppState): Module[] {
@@ -188,6 +314,31 @@ export function byAddedDesc(a: Doc, b: Doc): number {
   return b.addedAt - a.addedAt || b.date.localeCompare(a.date);
 }
 
+/** Last opened first (then never opened, newest added first). */
+export function byRecentlyOpened(a: Doc, b: Doc): number {
+  return (
+    (b.lastOpenedTs ?? 0) - (a.lastOpenedTs ?? 0) ||
+    (b.lastOpenedAt ?? '').localeCompare(a.lastOpenedAt ?? '') ||
+    b.addedAt - a.addedAt
+  );
+}
+
+/** A patch from the student. Setting a new date by hand stops it following its semester week. */
+function patchDoc(d: Doc, patch: Partial<Doc>): Doc {
+  const next = { ...d, ...patch };
+  if (patch.date !== undefined && patch.date !== d.date && !('dateWeek' in patch)) delete next.dateWeek;
+  return next;
+}
+
+/**
+ * The owl's reason names the module it chose ("so it went to MATH"); after a code rename it names the new code.
+ * What it says about the file itself ("the file name starts with MATH") stays true and stays.
+ */
+function renameInReason(reason: string, from: string, to: string): string {
+  if (reason === `Dropped straight into ${from}`) return `Dropped straight into ${to}`;
+  return reason.replace(`so it went to ${from} (`, `so it went to ${to} (`);
+}
+
 export function uid(prefix = 'd'): string {
   return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
 }
@@ -211,14 +362,23 @@ export const actions = {
     setState((s) => ({ ...s, modules: [...s.modules, m] }));
   },
 
-  /** Update a module. Renaming the code moves its documents along. */
+  /** Update a module. Renaming the code moves its documents along, and the owl's guesses and reasons with them. */
   updateModule(code: string, patch: Partial<Module>) {
     setState((s) => {
       const nextCode = patch.code ?? code;
+      const rename = (d: Doc): Doc => {
+        const guessed = d.guesses.some((g) => g.code === code);
+        if (d.module !== code && !guessed) return d;
+        return {
+          ...d,
+          ...(d.module === code ? { module: nextCode, reason: renameInReason(d.reason, code, nextCode) } : {}),
+          ...(guessed ? { guesses: d.guesses.map((g) => (g.code === code ? { ...g, code: nextCode } : g)) } : {}),
+        };
+      };
       return {
         ...s,
         modules: s.modules.map((m) => (m.code === code ? { ...m, ...patch } : m)),
-        docs: nextCode === code ? s.docs : s.docs.map((d) => (d.module === code ? { ...d, module: nextCode } : d)),
+        docs: nextCode === code ? s.docs : s.docs.map(rename),
       };
     });
     // A new code is a new folder name: move the module's files along in the library folder.
@@ -234,7 +394,7 @@ export const actions = {
   },
 
   updateDoc(id: string, patch: Partial<Doc>) {
-    setState((s) => ({ ...s, docs: s.docs.map((d) => (d.id === id ? { ...d, ...patch } : d)) }));
+    setState((s) => ({ ...s, docs: s.docs.map((d) => (d.id === id ? patchDoc(d, patch) : d)) }));
   },
 
   confirmDoc(id: string, patch: Partial<Doc> = {}) {
@@ -244,7 +404,7 @@ export const actions = {
   confirmAll(patches: Record<string, Partial<Doc>> = {}) {
     setState((s) => ({
       ...s,
-      docs: s.docs.map((d) => (d.module && !d.confirmed ? { ...d, ...(patches[d.id] ?? {}), confirmed: true } : d)),
+      docs: s.docs.map((d) => (d.module && !d.confirmed ? patchDoc(d, { ...(patches[d.id] ?? {}), confirmed: true }) : d)),
     }));
   },
 
@@ -279,7 +439,34 @@ export const actions = {
   },
 
   markOpened(id: string) {
-    actions.updateDoc(id, { lastOpenedAt: today() });
+    actions.updateDoc(id, { lastOpenedAt: today(), lastOpenedTs: Date.now() });
+  },
+
+  /**
+   * Set the semester start. Documents dated by their week number ("W09") move to that week of the
+   * corrected semester, as if they were dropped now. Returns how many moved.
+   */
+  setSemesterStart(semesterStart: string): number {
+    const moved: Doc[] = [];
+    setState((s) => {
+      moved.length = 0;
+      const docs = s.docs.map((d) => {
+        if (!d.dateWeek) return d;
+        // Same rule as the sorter: a file from the week it was dropped in keeps its drop day.
+        const date = semesterWeek(d.droppedAt, semesterStart) === d.dateWeek ? d.droppedAt : weekStart(d.dateWeek, semesterStart);
+        if (date === d.date) return d;
+        const next = { ...d, date };
+        moved.push(next);
+        return next;
+      });
+      return { ...s, settings: { ...s.settings, semesterStart }, docs };
+    });
+    // The library folder sorts by date too: move those files, one after the other (they share one path index).
+    const toFolder = state.settings.unplaceable === 'folder';
+    void moved
+      .filter((d) => d.module || toFolder)
+      .reduce<Promise<unknown>>((p, d) => p.then(() => writeToLibrary(d)), Promise.resolve());
+    return moved.length;
   },
 
   clearNewFlags() {

@@ -33,12 +33,22 @@ export interface Doc {
   pages: number;
   droppedAt: string; // ISO yyyy-mm-dd
   addedAt: number; // ms timestamp, for "recently added" ordering
+  /** Day the document was last opened (ISO yyyy-mm-dd), shown in Document details. */
   lastOpenedAt?: string;
+  /** When it was last opened (ms timestamp), so "Recent documents" follows the real order within a day. */
+  lastOpenedTs?: number;
   /** false until the student confirms the owl's guess in Sort Review. */
   confirmed: boolean;
   guesses: ModuleGuess[];
   /** Plain-language explanation shown in Document details ("Why it was sorted here"). */
   reason: string;
+  /**
+   * The semester week the date was read from ("W09", "L9" in the file name). While set, the date
+   * follows that week when the semester start date changes. Cleared when the student sets the date.
+   */
+  dateWeek?: number;
+  /** SHA-256 of the file's bytes, to notice the same file dropped again. */
+  hash?: string;
   /** Short text from page 1, shown in Sort Review. */
   firstText?: string;
   /** Real file bytes live in IndexedDB under this id. Demo documents have none. */
@@ -50,7 +60,8 @@ export interface Doc {
   isNew?: boolean;
 }
 
-export type Appearance = 'dark' | 'light';
+/** 'system' follows the computer's light or dark setting. */
+export type Appearance = 'system' | 'dark' | 'light';
 
 export interface Settings {
   university: string;
@@ -78,6 +89,13 @@ export interface Account {
 
 export interface AppState {
   version: 1;
+  /**
+   * Identity of this library. A sign-in or demo scenario starts a new library with a new id, so work
+   * that was still running for the previous one (sorting dropped files) can tell and stop.
+   */
+  libraryId: string;
+  /** Ids of the latest saves ("tab.seq", newest last), so a tab can tell whether its change reached storage. */
+  writes?: string[];
   onboarded: boolean;
   account?: Account;
   settings: Settings;

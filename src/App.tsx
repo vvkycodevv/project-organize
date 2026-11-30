@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useSyncExternalStore } from 'react';
 import { createHashRouter, Navigate, useNavigate, useParams, useSearchParams } from 'react-router';
 // The DOM build of RouterProvider honours navigate(..., { flushSync: true }).
 import { RouterProvider } from 'react-router/dom';
@@ -76,12 +76,23 @@ function DemoLink() {
   return null;
 }
 
+const LIGHT_QUERY = '(prefers-color-scheme: light)';
+const subscribeScheme = (l: () => void) => {
+  const mq = window.matchMedia?.(LIGHT_QUERY);
+  mq?.addEventListener('change', l);
+  return () => mq?.removeEventListener('change', l);
+};
+const systemIsLight = () => !!window.matchMedia?.(LIGHT_QUERY).matches;
+
+/** Light or Dark as chosen; System (the default) follows the computer's setting, live. */
 function useAppearance() {
   const appearance = useStore((s) => s.settings.appearance);
+  const light = useSyncExternalStore(subscribeScheme, systemIsLight, () => false);
+  const theme = appearance === 'light' || appearance === 'dark' ? appearance : light ? 'light' : 'dark';
   useEffect(() => {
-    document.documentElement.dataset.theme = appearance;
-    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', appearance === 'light' ? '#f4ede2' : '#2e2822');
-  }, [appearance]);
+    document.documentElement.dataset.theme = theme;
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'light' ? '#f4ede2' : '#2e2822');
+  }, [theme]);
 }
 
 /**

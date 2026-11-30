@@ -64,7 +64,7 @@ export function ModuleView() {
       setBusy(true);
       try {
         const result = await sortFiles(files, { forceModule: code });
-        showToast({ text: summarise(result).text });
+        if (!result.cancelled) showToast({ text: summarise(result).text });
       } finally {
         setBusy(false);
       }

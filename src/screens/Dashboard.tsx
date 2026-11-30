@@ -141,7 +141,7 @@ export function Dashboard({ active }: { active: boolean }) {
               <DocumentCard key={d.id} doc={d} to={`/doc/${d.id}`} />
             ))}
         </section>
-        <ThisWeek today={today} />
+        <ThisWeek key={today} today={today} />
       </div>
     </div>
   );

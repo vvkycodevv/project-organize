@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState, type CSSProperties, type FormEvent,
 import { Button } from '../components/Button';
 import { Field, Input } from '../components/Input';
 import { SegmentedToggle } from '../components/ViewToggle';
-import { fmtDate, parseDisplayDate, parseWeeks } from '../lib/dates';
+import { dateError, fmtDate, parseDisplayDate, parseWeeks, plural, SEMESTER_YEARS } from '../lib/dates';
 import { allowLibraryAgain, connectLibrary, disconnectLibrary, librarySupported, libraryStatus } from '../lib/library';
 import { actions, DEFAULT_SETTINGS, useStore } from '../state/store';
 import type { Module, Settings as AppSettings } from '../state/types';
@@ -66,7 +66,8 @@ function CommitField({
   placeholder?: string;
   validate: (v: string) => string | null;
   normalize?: (v: string) => string;
-  onSave: (v: string) => void;
+  /** May return the toast text, when saving did more than save. */
+  onSave: (v: string) => string | void;
 }) {
   const [draft, setDraft] = useState(value);
   const [error, setError] = useState<string | null>(null);
@@ -84,8 +85,8 @@ function CommitField({
     const next = normalize(v);
     setDraft(next);
     if (next !== value) {
-      onSave(next);
-      showToast({ text: `${label} saved` }, 2500);
+      const said = onSave(next);
+      showToast({ text: said || `${label} saved` }, said ? 5000 : 2500);
     }
   };
 
@@ -146,9 +147,13 @@ function SemesterCard({ settings }: { settings: AppSettings }) {
         label="Semester start date"
         value={settings.semesterStart ? fmtDate(settings.semesterStart) : ''}
         placeholder="dd/mm/yyyy"
-        validate={(v) => (!v ? 'Enter the first day of the semester.' : parseDisplayDate(v) ? null : 'Use the format dd/mm/yyyy, for example 14/09/2026.')}
-        normalize={(v) => fmtDate(parseDisplayDate(v)!)}
-        onSave={(v) => actions.updateSettings({ semesterStart: parseDisplayDate(v)! })}
+        validate={(v) => (!v ? 'Enter the first day of the semester.' : dateError(v, SEMESTER_YEARS))}
+        normalize={(v) => fmtDate(parseDisplayDate(v, SEMESTER_YEARS)!)}
+        onSave={(v) => {
+          // Files dated by their week number ("W09") move with the corrected start, so they stay in their week.
+          const moved = actions.setSemesterStart(parseDisplayDate(v, SEMESTER_YEARS)!);
+          if (moved) return `Semester start date saved · ${plural(moved, 'document')} moved to match ${moved === 1 ? 'its' : 'their'} week`;
+        }}
       />
       <CommitField
         label="Weeks in the semester"
@@ -470,6 +475,7 @@ function StorageCard({ settings }: { settings: AppSettings }) {
           value={settings.appearance}
           onChange={(appearance) => actions.updateSettings({ appearance })}
           options={[
+            { value: 'system', label: 'System' },
             { value: 'light', label: 'Light' },
             { value: 'dark', label: 'Dark' },
           ]}

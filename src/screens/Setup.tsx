@@ -5,7 +5,7 @@ import { Field, Input } from '../components/Input';
 import { BrandBar } from '../components/TopBar';
 import { Owl, type OwlMood } from '../components/Owl/Owl';
 import { SpeechBubble } from '../components/SpeechBubble';
-import { fmtDate, parseDisplayDate, parseWeeks } from '../lib/dates';
+import { dateError, fmtDate, parseDisplayDate, parseWeeks, SEMESTER_YEARS } from '../lib/dates';
 import { usePrefersReducedMotion } from '../lib/usePrefersReducedMotion';
 import { useRouteFocus, useScreenTitle } from '../lib/useScreenFocus';
 import { cleanCode, cycleColor, nextModuleColor, suggestCode } from '../lib/modules';
@@ -85,7 +85,7 @@ function semesterError(key: SemesterKey, value: string): string | undefined {
   if (key === 'semesterName') return v ? undefined : 'Enter your semester, for example Autumn 2026.';
   if (key === 'weeks') return !v ? 'Enter how many weeks the semester has.' : parseWeeks(v) ? undefined : 'Use a whole number from 1 to 30, for example 14.';
   if (!v) return 'Enter the first day of the semester.';
-  return parseDisplayDate(v) ? undefined : 'Use the format dd/mm/yyyy, for example 14/09/2026.';
+  return dateError(v, SEMESTER_YEARS) ?? undefined;
 }
 
 function SemesterStep() {
