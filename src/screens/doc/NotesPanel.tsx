@@ -53,8 +53,9 @@ export function NotesPanel({
 
   const all = sortedNotes(doc);
   const list = scope === 'all' ? all : all.filter((n) => n.page === page);
-  // A linked passage belongs to the page it was picked on, even after paging on.
-  const notePage = quote !== null && quotePage ? quotePage : page;
+  // A linked passage belongs to the page it was picked or typed on, even after paging on. Until the typed
+  // passage has text the note is about the page on screen. The chip, the label and add() all use this.
+  const notePage = quote?.trim() && quotePage ? quotePage : page;
 
   const clearQuote = () => {
     setQuote(null);
@@ -69,8 +70,7 @@ export function NotesPanel({
       draftRef.current?.focus();
       return;
     }
-    const q = quote?.trim();
-    actions.addNote(doc.id, { page: q ? notePage : page, quote: q || undefined, text });
+    actions.addNote(doc.id, { page: notePage, quote: quote?.trim() || undefined, text });
     setDraft('');
     clearQuote();
     draftRef.current?.focus();
@@ -84,7 +84,7 @@ export function NotesPanel({
       setQuotePage(page);
       setQuoteEditing(false);
     } else {
-      if (quote === null) setQuotePage(page);
+      // Typing a passage: its page is set when the first text goes in (the student may page on first).
       setQuote((q) => q ?? '');
       setQuoteEditing(true);
     }
@@ -175,7 +175,11 @@ export function NotesPanel({
                 maxLength={240}
                 aria-label="Passage to link to this note"
                 placeholder="Type or paste the passage you want to link"
-                onChange={(e) => setQuote(e.target.value)}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  if (!quote.trim() && next.trim()) setQuotePage(page);
+                  setQuote(next);
+                }}
                 onBlur={() => quote.trim() && setQuoteEditing(false)}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') {

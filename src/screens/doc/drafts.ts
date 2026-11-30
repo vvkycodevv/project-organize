@@ -7,7 +7,7 @@
 export type NoteDraft = {
   text: string;
   quote: string | null;
-  /** Page the linked passage was picked on (the note is saved there). */
+  /** Page the linked passage was picked or typed on (the note is saved there). */
   quotePage: number | null;
   quoteEditing: boolean;
   editing: { id: string; text: string } | null;

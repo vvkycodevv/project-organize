@@ -73,7 +73,7 @@ function ViewerBody({ doc, color }: { doc: Doc; color: string }) {
 
   const toggleNotes = () => {
     // The draft stays (drafts.ts); say so, so closing the panel never looks like it threw text away.
-    if (notesOpen && hasDraft(doc.id)) showToast({ text: "Draft kept. It's here when you open notes again" }, 4000);
+    if (notesOpen && hasDraft(doc.id)) showToast({ text: 'Draft kept for next time' }, 4000);
     setParams(
       (prev) => {
         const next = new URLSearchParams(prev);
@@ -96,8 +96,10 @@ function ViewerBody({ doc, color }: { doc: Doc; color: string }) {
       const d = e.key === 'ArrowRight' || e.key === 'PageDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'PageUp' ? -1 : 0;
       if (!d) return;
       e.preventDefault();
+      // Clamped the same way as `page`, so ?page=99 on 12 pages steps from the page 12 on screen.
       const live = /[?&]page=(\d+)/.exec(window.location.hash);
-      setPage((live ? parseInt(live[1], 10) : 1) + d);
+      const current = Math.min(pages, Math.max(1, (live && parseInt(live[1], 10)) || 1));
+      setPage(current + d);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);

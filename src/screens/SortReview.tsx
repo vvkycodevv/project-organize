@@ -120,12 +120,16 @@ export function SortReview() {
   };
 
   const confirmAll = () => {
-    // A suggested row with a broken date blocks everything, so nothing is filed with a date the student did not mean.
+    // A suggested row with a broken date, or whose module was renamed or removed, blocks everything,
+    // so nothing is filed with a date or module the student did not mean.
     const broken = suggested.find((doc) => !resolved(doc));
     if (broken) {
       touch(broken.id);
       setSelectedId(broken.id);
-      document.getElementById(`sort-review-date-${broken.id}`)?.focus();
+      if (!draftOf(broken).module) {
+        showToast({ text: `${broken.fileName} needs a module` });
+        focusModuleSelect(broken.id);
+      } else document.getElementById(`sort-review-date-${broken.id}`)?.focus();
       return;
     }
     const patches: Record<string, Partial<Doc>> = {};
