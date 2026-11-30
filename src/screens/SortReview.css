@@ -97,9 +97,15 @@
   font-weight: 500;
   color: var(--color-text);
 }
-/* Centred on the 44px fields beside it */
+/* In a row the file name is a button, the keyboard way to show that file in the preview: a 24px line
+   centred on the 44px fields beside it, with room around the name for the focus ring. The negative
+   margins keep it in line with the File label above. */
 .sort-review__row > .sort-review__file {
-  line-height: 44px;
+  flex-basis: 252px;
+  margin: 10px -6px;
+  padding: 0 6px;
+  line-height: 24px;
+  border-radius: var(--radius-sm);
 }
 .sort-review__module {
   display: flex;
@@ -343,7 +349,7 @@
   }
   .sort-review__row > .sort-review__file {
     flex: 1 1 100%;
-    line-height: inherit;
+    margin-block: 0;
   }
 }
 @container review-list (max-width: 540px) {

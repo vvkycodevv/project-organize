@@ -61,12 +61,12 @@ function missingOf(draft: Draft): Missing | null {
 }
 const NEEDS: Record<Missing, string> = { module: 'a module', date: 'a date', both: 'a module and a date' };
 
-/** "kickoff_W03.md still needs a date", "3 files still need a module". */
+/** "kickoff_W03.md still needs a date", "3 files still need a module", "2 files still need a module or a date". */
 function stillNeeds(waiting: { doc: Doc; missing: Missing }[]): string {
   if (waiting.length === 1) return `${waiting[0].doc.fileName} still needs ${NEEDS[waiting[0].missing]}`;
-  const module = waiting.every((w) => w.missing !== 'date');
-  const date = waiting.every((w) => w.missing !== 'module');
-  const what = module && date ? NEEDS.both : module ? NEEDS.module : date ? NEEDS.date : 'a module or a date';
+  // One wording for all only when every file lacks the same thing; otherwise name both.
+  const kinds = new Set(waiting.map((w) => w.missing));
+  const what = kinds.size === 1 ? NEEDS[waiting[0].missing] : 'a module or a date';
   return `${waiting.length} files still need ${what}`;
 }
 
@@ -235,8 +235,8 @@ export function SortReview() {
     }
   };
 
-  // The preview follows the row the student clicks or edits, not keyboard focus passing through other rows,
-  // so its buttons act on the row the student was working on.
+  // The preview follows the row the student clicks or edits, or whose file name they press (the keyboard way),
+  // not keyboard focus passing through other rows, so its buttons act on the row the student chose.
   const rowProps = (doc: Doc) => ({
     onClick: () => setSelectedId(doc.id),
     onPatch: (p: Partial<Draft>) => {
@@ -283,6 +283,7 @@ export function SortReview() {
                   draft={draftOf(doc)}
                   modules={modulesFor(draftOf(doc))}
                   selected={doc.id === selectedId}
+                  previewed={doc.id === selected?.id}
                   showErrors={!!touched[doc.id]}
                   {...rowProps(doc)}
                 />
@@ -311,6 +312,7 @@ export function SortReview() {
                   draft={draftOf(doc)}
                   modules={modulesFor(draftOf(doc))}
                   selected={doc.id === selectedId}
+                  previewed={doc.id === selected?.id}
                   showErrors={!!touched[doc.id]}
                   unsorted
                   suggestion={activeGuesses(state, doc)[0]?.code}
@@ -348,6 +350,8 @@ type RowProps = {
   draft: Draft;
   modules: Module[];
   selected: boolean;
+  /** Shown in the preview: the selected row, or the first unsorted one before the student picks a row. */
+  previewed: boolean;
   unsorted?: boolean;
   /** The owl's best guess for an unsorted row, offered as "Put in X" under the module picker. */
   suggestion?: string;
@@ -360,7 +364,7 @@ type RowProps = {
 };
 
 /** Review Row (44:1256 suggested, 44:1276 unsorted). Enter in any field confirms the row. */
-function ReviewRow({ doc, draft, modules, selected, unsorted, suggestion, showErrors, onPatch, onTouch, onClick, onPut, onSubmit }: RowProps) {
+function ReviewRow({ doc, draft, modules, selected, previewed, unsorted, suggestion, showErrors, onPatch, onTouch, onClick, onPut, onSubmit }: RowProps) {
   const error = showErrors ? dateError(draft) : null;
   const errId = `sort-review-date-err-${doc.id}`;
   const offer = unsorted && suggestion && !draft.module && onPut ? suggestion : null;
@@ -371,9 +375,16 @@ function ReviewRow({ doc, draft, modules, selected, unsorted, suggestion, showEr
       onSubmit={onSubmit}
       noValidate
     >
-      <span className="sort-review__file" title={doc.fileName}>
+      {/* The keyboard way to choose the row for the preview; the click reaches the row's own handler. */}
+      <button
+        type="button"
+        className="sort-review__file"
+        title={doc.fileName}
+        aria-label={`Show ${doc.fileName} in the preview`}
+        aria-current={previewed || undefined}
+      >
         {doc.fileName}
-      </span>
+      </button>
       <div className="sort-review__module">
         <ModuleSelect
           id={selectId(doc.id)}
@@ -553,12 +564,12 @@ function FilePreview({
           </Button>
         ) : (
           top && (
-            <Button variant="primary" onClick={onPut}>
+            <Button variant="primary" onClick={onPut} aria-label={`Put in ${top.code}: ${doc.fileName}`}>
               Put in {top.code}
             </Button>
           )
         )}
-        <Button variant="secondary" onClick={onPick}>
+        <Button variant="secondary" onClick={onPick} aria-label={top ? `Pick another module for ${doc.fileName}` : `Pick a module for ${doc.fileName}`}>
           {top ? 'Pick another' : 'Pick a module'}
         </Button>
       </div>

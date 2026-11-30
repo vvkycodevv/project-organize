@@ -221,6 +221,55 @@ export function plainMarkdownLine(line: string): string {
     .trim();
 }
 
+/** Text that can stand as a title: like extract.ts, 3 to 90 characters with a word of three letters. */
+function sensibleTitle(s: string | null | undefined): string | null {
+  const t = (s ?? '').replace(/\s+/g, ' ').trim().replace(/[:.]$/, '');
+  return t.length >= 3 && t.length <= 90 && /\p{L}{3}/u.test(t) ? t : null;
+}
+
+/**
+ * The lines of a Markdown file a person wrote as text, without code blocks, front matter, tables, rules,
+ * HTML or image lines, plus the first "#" heading and the front matter title among them.
+ */
+function markdownProse(pages: string[]): { heading: string | null; frontTitle: string | null; lines: string[] } {
+  const all = pages.join('\n').split('\n');
+  let heading: string | null = null;
+  let frontTitle: string | null = null;
+  const lines: string[] = [];
+  let fence: string | null = null;
+  let i = 0;
+  if (/^---\s*$/.test(all[0] ?? '')) {
+    // Front matter: skipped, apart from its title.
+    for (i = 1; i < all.length && !/^(---|\.\.\.)\s*$/.test(all[i]); i++) {
+      const m = all[i].match(/^title:\s*["']?(.*?)["']?\s*$/i);
+      if (m && !frontTitle) frontTitle = m[1];
+    }
+    i++;
+  }
+  for (; i < all.length; i++) {
+    const line = all[i];
+    const open = line.match(/^\s*(`{3,}|~{3,})/);
+    if (fence) {
+      if (open && open[1][0] === fence[0] && open[1].length >= fence.length && !line.trim().slice(open[1].length).trim()) fence = null;
+      continue;
+    }
+    if (open) {
+      fence = open[1];
+      continue;
+    }
+    if (!line.trim()) continue;
+    if (/^\s*\|/.test(line) || (/^[\s|:-]+$/.test(line) && line.includes('|'))) continue; // table rows
+    if (/^\s*([-*_=])(\s*\1){2,}\s*$/.test(line)) continue; // rules and setext underlines
+    if (/^\s*</.test(line)) continue; // HTML and comments
+    if (/^\s*\[?!\[[^\]]*\]\([^)]*\)\]?(\([^)]*\))?\s*$/.test(line)) continue; // an image or badge alone
+    const text = plainMarkdownLine(line);
+    if (!text) continue;
+    if (!heading && /^\s*#{1,6}\s+\S/.test(line)) heading = text;
+    lines.push(text);
+  }
+  return { heading, frontTitle, lines };
+}
+
 function joinCodes(codes: string[]): string {
   return codes.length > 1 ? `${codes.slice(0, -1).join(', ')} and ${codes[codes.length - 1]}` : codes[0];
 }
@@ -246,12 +295,19 @@ export function decide(file: File, ex: Extracted, ctx: SortContext): SortDecisio
   const { date, why: dateWhy, source: dateSource } = decideDate(file.name, ex, file, ctx);
 
   // Settings > "Title comes from" decides for every file, placed or not; Sort Review shows the file name beside it.
-  const rawHeading = ex.heading && ex.kind === 'MD' ? plainMarkdownLine(ex.heading) : ex.heading;
-  const heading = ctx.settings.titleFrom === 'heading' && rawHeading ? cleanHeading(rawHeading, modules) : null;
+  // Markdown is read again here, so a code fence, front matter or a table row never becomes the title.
+  const md = ex.kind === 'MD' ? markdownProse(ex.pages) : null;
+  const rawHeading = md ? (sensibleTitle(md.heading) ?? sensibleTitle(md.frontTitle) ?? sensibleTitle(md.lines[0])) : ex.heading;
+  const heading = ctx.settings.titleFrom === 'heading' && rawHeading ? sensibleTitle(cleanHeading(rawHeading, modules)) : null;
   const title = heading ?? titleFromFileName(file.name, modules);
 
-  const lines = (ex.pages.find((p) => p.trim()) ?? '').split('\n').map((l) => (ex.kind === 'MD' ? plainMarkdownLine(l) : l.trim()));
-  const firstText = lines.find((l) => l.length > 3)?.slice(0, 120) ?? '';
+  const page1 = ex.pages.find((p) => p.trim()) ?? '';
+  const rawLines = page1.split('\n').map((l) => l.trim());
+  // Markdown: the first line of prose, else the first line of code (never a fence marker).
+  const firstLine = md
+    ? (markdownProse([page1]).lines.find((l) => l.length > 3) ?? rawLines.find((l) => l.length > 3 && !/^(`{3,}|~{3,}|---)/.test(l)))
+    : rawLines.find((l) => l.length > 3);
+  const firstText = firstLine?.slice(0, 120) ?? '';
 
   let reason: string;
   if (best && confident) {
