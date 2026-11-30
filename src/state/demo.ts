@@ -5,6 +5,7 @@
 import type { AppState, Doc, FileKind, Module, Note, Settings } from './types';
 import { DEFAULT_SETTINGS, emptyState, getState, setState } from './store';
 import { clearAll, putTexts } from '../lib/fileStore';
+import { clearNoteDrafts } from '../screens/doc/drafts';
 import { APP_NAME } from '../config';
 
 export const DEMO_TODAY = '2026-11-10';
@@ -228,6 +229,7 @@ export type Scenario = 'fresh' | 'returning' | 'empty';
 
 /** Replace everything with a demo scenario. Display preferences belong to the browser and are kept. */
 export async function loadScenario(name: Scenario) {
+  clearNoteDrafts();
   try {
     await clearAll();
   } catch {

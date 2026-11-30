@@ -1,5 +1,5 @@
 /** Small pieces shared by the Document Viewer, Document details and Search screens. */
-import { useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
 import checkIcon from '../../assets/icons/check.svg';
 import { ButtonLink } from '../../components/Button';
 import { Owl } from '../../components/Owl/Owl';
@@ -75,6 +75,7 @@ export type MenuItem = {
 export function DocMenu({
   trigger,
   triggerClass,
+  triggerId,
   triggerLabel,
   menuLabel,
   items,
@@ -84,6 +85,8 @@ export function DocMenu({
 }: {
   trigger: ReactNode;
   triggerClass: string;
+  /** id of the trigger button, so a screen can move focus back to it. */
+  triggerId?: string;
   triggerLabel?: string;
   menuLabel: string;
   items: MenuItem[];
@@ -98,6 +101,7 @@ export function DocMenu({
   const [pos, setPos] = useState<CSSProperties>({});
   const root = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
   const itemRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const menuId = useId();
 
@@ -123,13 +127,49 @@ export function DocMenu({
     if (open) itemRefs.current[active]?.focus();
   }, [open, active]);
 
-  const show = () => {
+  // Placed from its measured size before it paints: below the trigger, or above when only that fits, and
+  // always inside the screen (a long module name on a phone would otherwise run past the right edge).
+  useLayoutEffect(() => {
+    if (!open) return;
     const r = button.current?.getBoundingClientRect();
-    if (r) {
-      const estimate = items.length * 38 + 14 + (header ? 60 : 0);
-      const top = r.bottom + 6 + estimate > window.innerHeight && r.top - 6 - estimate > 0 ? r.top - 6 - estimate : r.bottom + 6;
-      setPos(align === 'end' ? { top, right: Math.max(8, window.innerWidth - r.right) } : { top, left: Math.max(8, r.left) });
+    const m = menu.current;
+    if (!r || !m) return;
+    const EDGE = 8;
+    const GAP = 6;
+    const vw = Math.min(window.innerWidth, document.documentElement.clientWidth || window.innerWidth);
+    const vh = Math.min(window.innerHeight, document.documentElement.clientHeight || window.innerHeight);
+    const w = m.offsetWidth;
+    const h = m.offsetHeight;
+    const below = vh - EDGE - (r.bottom + GAP);
+    const above = r.top - GAP - EDGE;
+    const up = h > below && above > below;
+    const room = up ? above : below;
+    const left = Math.max(EDGE, Math.min(align === 'end' ? r.right - w : r.left, vw - EDGE - w));
+    const transformOrigin = `${align === 'end' ? 'right' : 'left'} ${up ? 'bottom' : 'top'}`;
+    if (room < Math.min(h, 160)) {
+      // No real room on either side (trigger near both edges of a short window): cover it, keep it on screen.
+      const most = vh - 2 * EDGE;
+      const top = Math.max(EDGE, Math.min(r.bottom + GAP, vh - EDGE - Math.min(h, most)));
+      setPos({ top, left, maxHeight: h > most ? most : undefined, transformOrigin });
+    } else {
+      // Scrolls inside only when it is taller than the room it has.
+      setPos({ top: up ? r.top - GAP - Math.min(h, room) : r.bottom + GAP, left, maxHeight: h > room ? room : undefined, transformOrigin });
     }
+  }, [open, align]);
+
+  // A menu that scrolls inside keeps the active item in view, also right after it is placed (the item
+  // got focus while the menu was still being measured, so focus alone would not have scrolled to it).
+  useLayoutEffect(() => {
+    const m = menu.current;
+    const it = itemRefs.current[active];
+    if (!open || !m || !it || m.scrollHeight <= m.clientHeight) return;
+    if (it.offsetTop < m.scrollTop) m.scrollTop = it.offsetTop - 6;
+    else if (it.offsetTop + it.offsetHeight > m.scrollTop + m.clientHeight) m.scrollTop = it.offsetTop + it.offsetHeight - m.clientHeight + 6;
+  }, [open, active, pos]);
+
+  const show = () => {
+    // Measured at the top left corner (full width available), then placed by the layout effect above.
+    setPos({ top: 0, left: 0 });
     setActive(Math.max(0, items.findIndex((i) => i.checked)));
     setOpen(true);
   };
@@ -165,6 +205,7 @@ export function DocMenu({
     <div className={`docmenu docmenu--${align}`} ref={root}>
       <button
         ref={button}
+        id={triggerId}
         type="button"
         className={triggerClass}
         aria-label={triggerLabel}
@@ -182,7 +223,7 @@ export function DocMenu({
         {trigger}
       </button>
       {open && (
-        <div className="docmenu__menu" role="menu" id={menuId} aria-label={menuLabel} style={pos} onKeyDown={onMenuKey}>
+        <div ref={menu} className="docmenu__menu" role="menu" id={menuId} aria-label={menuLabel} style={pos} onKeyDown={onMenuKey}>
           {header && (
             <div className="docmenu__header" aria-hidden="true">
               {header}

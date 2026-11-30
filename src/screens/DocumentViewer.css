@@ -154,10 +154,13 @@
   font-weight: 600;
   color: var(--color-primary-text, var(--color-primary));
 }
-/* Thumbnail of a real file (PDF page / extracted text), same 64 x 90 frame as Mini Page */
+/* Thumbnail of a real file (PDF page / extracted text), same 64 x 90 frame as Mini Page.
+   A PDF page sits centred in it; the frame takes a slide's wide shape (inline height). */
 .viewer__lazy {
   position: relative;
-  display: block;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   width: 64px;
   height: 90px;
   overflow: hidden;
@@ -171,6 +174,11 @@
 }
 .viewer__lazy .doc-preview {
   min-height: 0;
+}
+.viewer__lazy-pdf {
+  display: block;
+  flex: 0 0 auto;
+  width: 100%;
 }
 /* 534 px page (the 100% viewer page) scaled into the 60 px inner width of the thumb */
 .viewer__lazy-scale {
@@ -248,19 +256,19 @@
     border-color 120ms var(--ease-out),
     background-color 120ms var(--ease-out);
 }
-.viewer__zoom-btn:hover:not(:disabled) {
+.viewer__zoom-btn:hover:not([aria-disabled='true']) {
   border-color: #73685a;
   background: #40382f;
 }
 /* Light theme: the hover above is dark-only, and the -/+ icons are drawn in light ink (#efe6d8). */
-:root[data-theme='light'] .viewer__zoom-btn:hover:not(:disabled) {
+:root[data-theme='light'] .viewer__zoom-btn:hover:not([aria-disabled='true']) {
   border-color: color-mix(in oklab, var(--color-border-strong), var(--color-text) 18%);
   background: var(--color-surface-2);
 }
 :root[data-theme='light'] .viewer__zoom-btn img {
   filter: brightness(0.22);
 }
-.viewer__zoom-btn:disabled {
+.viewer__zoom-btn[aria-disabled='true'] {
   opacity: 0.4;
   cursor: not-allowed;
 }

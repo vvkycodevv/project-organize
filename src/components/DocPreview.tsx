@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import type { PDFDocumentProxy } from 'pdfjs-dist';
+import type { PDFDocumentProxy, RenderTask, TextLayer } from 'pdfjs-dist';
 import type { Doc } from '../state/types';
 import { getFile, getTexts } from '../lib/fileStore';
-import { openPdf } from '../lib/pdf';
+import { openPdf, pdfjs } from '../lib/pdf';
 import { PaperPage } from './PaperPage';
 import './DocPreview.css';
 
@@ -49,6 +49,9 @@ export function forgetPreview(id: string) {
   textCache.delete(id);
 }
 
+/** The Figma page (534 x 755): text pages, placeholders and the frame shown while a PDF page loads. */
+export const PAGE_ASPECT = 534 / 755;
+
 type Props = {
   doc: Doc;
   page?: number; // 1-based
@@ -57,45 +60,129 @@ type Props = {
   markers?: [number, string][];
   showPageNumber?: boolean;
   className?: string;
+  /**
+   * Text pages: 'clip' (thumbnails, previews) keeps the page shape and fades out what does not fit;
+   * 'grow' (the viewer) lets the page grow with its text, so every word can be read.
+   */
+  fit?: 'clip' | 'grow';
+  /** CSS width a PDF page is drawn for (default: the box width). A new width redraws the page in place. */
+  width?: number;
+  /** Selectable text over a PDF page, also read by screen readers (the viewer page; not thumbnails). */
+  textLayer?: boolean;
+  /** Width / height of the PDF page, once known. */
+  onAspect?: (aspect: number) => void;
 };
+
+type Mode = 'loading' | 'pdf' | 'text' | 'placeholder' | 'error' | 'page-error';
 
 /**
  * One page of a document on paper:
- * - real PDFs render with pdf.js,
+ * - real PDFs render with pdf.js (optionally with a text layer),
  * - MD / DOCX / PPTX show their extracted text,
  * - demo documents (no file) show the Figma placeholder page.
  */
-export function DocPreview({ doc, page = 1, highlights, markers, showPageNumber = true, className }: Props) {
-  const [mode, setMode] = useState<'loading' | 'pdf' | 'text' | 'placeholder' | 'error'>(doc.hasFile ? 'loading' : 'placeholder');
+export function DocPreview({
+  doc,
+  page = 1,
+  highlights,
+  markers,
+  showPageNumber = true,
+  className,
+  fit = 'clip',
+  width,
+  textLayer = false,
+  onAspect,
+}: Props) {
+  const [mode, setMode] = useState<Mode>(doc.hasFile ? 'loading' : 'placeholder');
   const [text, setText] = useState('');
+  const [aspect, setAspect] = useState(PAGE_ASPECT);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const layerRef = useRef<HTMLDivElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);
+  /** The PDF page drawn on the canvas right now, and the width (pt) it is laid out from. */
+  const shown = useRef<{ docId: string; page: number; baseWidth: number } | null>(null);
+  const onAspectRef = useRef(onAspect);
+  const reported = useRef<number | null>(null);
+  useEffect(() => {
+    onAspectRef.current = onAspect;
+  }, [onAspect]);
+  // Only a PDF page is drawn for a width; text pages lay themselves out.
+  const drawWidth = doc.kind === 'PDF' ? width : undefined;
 
   useEffect(() => {
     let cancelled = false;
+    let task: RenderTask | null = null;
+    let layer: TextLayer | null = null;
+    // No canvas while a placeholder or text page shows.
+    if (!doc.hasFile || doc.kind !== 'PDF') shown.current = null;
     if (!doc.hasFile) {
       setMode('placeholder');
       return;
     }
-    setMode('loading');
+    const samePage = doc.kind === 'PDF' && shown.current?.docId === doc.id && shown.current.page === page;
+    // Same page at a new size (zoom, resized window): keep showing it, scaled, until the sharper copy is ready.
+    if (samePage && drawWidth && shown.current) {
+      const lay = layerRef.current?.firstElementChild as HTMLElement | null;
+      lay?.style.setProperty('--total-scale-factor', String(drawWidth / shown.current.baseWidth));
+    } else setMode('loading');
     (async () => {
       if (doc.kind === 'PDF') {
         const pdf = await loadPdf(doc);
         if (cancelled) return;
         if (!pdf) return setMode('error');
-        const n = Math.min(Math.max(1, page), pdf.numPages);
-        const p = await pdf.getPage(n);
-        const canvas = canvasRef.current;
-        const box = boxRef.current;
-        if (cancelled || !canvas || !box) return;
-        const width = box.clientWidth || 534;
+        const p = await pdf.getPage(Math.min(Math.max(1, page), pdf.numPages));
+        if (cancelled) return;
         const base = p.getViewport({ scale: 1 });
-        const scale = (width / base.width) * Math.min(window.devicePixelRatio || 1, 2);
-        const vp = p.getViewport({ scale });
-        canvas.width = Math.floor(vp.width);
-        canvas.height = Math.floor(vp.height);
-        await p.render({ canvas, viewport: vp }).promise;
-        if (!cancelled) setMode('pdf');
+        const a = base.width / base.height;
+        setAspect(a);
+        // Only a new shape is news (a same-shape page must not re-render the viewer around it).
+        if (a !== reported.current) {
+          reported.current = a;
+          onAspectRef.current?.(a);
+        }
+        const box = boxRef.current;
+        if (!box) return;
+        const cssScale = (drawWidth ?? (box.clientWidth || 534)) / base.width;
+        const vp = p.getViewport({ scale: cssScale * Math.min(window.devicePixelRatio || 1, 2) });
+        // A fresh canvas for every draw: pdf.js refuses two renders on one canvas, and the page on screen
+        // stays until the new one is complete (no blank frame while paging or zooming).
+        const off = document.createElement('canvas');
+        off.width = Math.floor(vp.width);
+        off.height = Math.floor(vp.height);
+        task = p.render({ canvas: off, viewport: vp });
+        await task.promise;
+        task = null;
+        if (cancelled) return;
+
+        let lay: HTMLDivElement | null = null;
+        if (textLayer && !(samePage && layerRef.current?.firstElementChild)) {
+          const { TextLayer } = await pdfjs();
+          const content = await p.getTextContent();
+          if (cancelled) return;
+          lay = document.createElement('div');
+          lay.className = 'textLayer';
+          lay.style.setProperty('--total-scale-factor', String(cssScale));
+          lay.style.setProperty('--scale-round-x', '1px');
+          lay.style.setProperty('--scale-round-y', '1px');
+          layer = new TextLayer({ textContentSource: content, container: lay, viewport: p.getViewport({ scale: cssScale }) });
+          await layer.render();
+          layer = null;
+          if (cancelled) return;
+          // pdf.js' trick for smooth drag-selection past the last line.
+          const end = document.createElement('div');
+          end.className = 'endOfContent';
+          lay.append(end);
+        }
+
+        const canvas = canvasRef.current;
+        if (!canvas) return;
+        canvas.width = off.width;
+        canvas.height = off.height;
+        canvas.getContext('2d')?.drawImage(off, 0, 0);
+        off.width = off.height = 0;
+        if (lay) layerRef.current?.replaceChildren(lay);
+        shown.current = { docId: doc.id, page, baseWidth: base.width };
+        setMode('pdf');
       } else {
         const pages = await loadTexts(doc);
         if (cancelled) return;
@@ -103,21 +190,18 @@ export function DocPreview({ doc, page = 1, highlights, markers, showPageNumber 
         setText(pages[page - 1] ?? '');
         setMode('text');
       }
-    })().catch(() => !cancelled && setMode('error'));
+    })().catch(() => {
+      // A cancelled draw (page or size changed) is not an error: the next draw is already on its way.
+      if (!cancelled) setMode(doc.kind === 'PDF' ? 'page-error' : 'error');
+    });
     return () => {
       cancelled = true;
+      task?.cancel();
+      layer?.cancel();
     };
-  }, [doc, page]);
+  }, [doc, page, drawWidth, textLayer]);
 
-  if (mode === 'error') {
-    return (
-      <PaperPage className={className} pageNumber={showPageNumber ? page : undefined}>
-        <div className="text-page text-page--empty" role="note">
-          Couldn't open this file. Drop it again to bring it back.
-        </div>
-      </PaperPage>
-    );
-  }
+  const pageNumber = showPageNumber ? page : undefined;
   if (mode === 'placeholder') {
     return (
       <PaperPage
@@ -125,19 +209,30 @@ export function DocPreview({ doc, page = 1, highlights, markers, showPageNumber 
         highlights={page === 1 ? (highlights ?? doc.highlights) : highlights}
         markers={markers}
         seed={page > 1 ? page : 0}
-        pageNumber={showPageNumber ? page : undefined}
+        pageNumber={pageNumber}
       />
     );
   }
 
+  // Real files: the box stays mounted in every state, so a later page can always draw into it.
   return (
     <div ref={boxRef} className={`doc-preview${className ? ` ${className}` : ''}`}>
-      {mode === 'loading' && <div className="doc-preview__loading" aria-label="Loading page" />}
+      {mode === 'loading' && <div className="doc-preview__loading" style={{ aspectRatio: aspect }} aria-label="Loading page" />}
+      {(mode === 'error' || mode === 'page-error') && (
+        <PaperPage pageNumber={pageNumber}>
+          <div className="text-page text-page--empty" role="note">
+            {mode === 'error' ? "Couldn't open this file. Drop it again to bring it back." : "Couldn't show this page. You can still download the file."}
+          </div>
+        </PaperPage>
+      )}
       {doc.kind === 'PDF' ? (
-        <canvas ref={canvasRef} className="doc-preview__canvas" hidden={mode !== 'pdf'} aria-label={`${doc.title}, page ${page}`} />
+        <div className="doc-preview__sheet" hidden={mode !== 'pdf'}>
+          <canvas ref={canvasRef} className="doc-preview__canvas" role="img" aria-label={`${doc.title}, page ${page}`} />
+          {textLayer && <div ref={layerRef} className="doc-preview__text" />}
+        </div>
       ) : (
         mode === 'text' && (
-          <PaperPage pageNumber={showPageNumber ? page : undefined}>
+          <PaperPage className={fit === 'grow' ? 'paper--grow' : undefined} pageNumber={pageNumber}>
             <TextPage text={text} kind={doc.kind} />
           </PaperPage>
         )

@@ -3,6 +3,8 @@
 .paper {
   --paper-ink: #d9cdbb;
   --paper-head: #9c8c76;
+  /* Page number and page messages: 5.1:1 on the dark theme's paper, 5.8:1 on the light one */
+  --paper-meta: #6f6150;
   --paper-hl: #f2d27a;
   position: relative;
   container-type: inline-size;
@@ -13,6 +15,13 @@
   overflow: hidden;
   color: #2b241d;
   flex-shrink: 0;
+}
+/* Grows taller than the page shape when its content needs it (the aspect ratio stays the minimum height:
+   a box that is not a scroll container gets its content height as the automatic minimum). */
+.paper--grow {
+  display: flex;
+  flex-direction: column;
+  overflow: visible;
 }
 .paper__lines {
   display: flex;
@@ -64,9 +73,9 @@
   left: 50%;
   bottom: 5.8cqw;
   transform: translateX(-50%);
-  font-size: max(8px, 1.873cqw);
+  font-size: max(10px, 1.873cqw);
   font-weight: 500;
-  color: var(--paper-head);
+  color: var(--paper-meta);
 }
 
 .mini-page {

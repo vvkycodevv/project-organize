@@ -4,14 +4,15 @@ import minusIcon from '../assets/icons/minus.svg';
 import plusIcon from '../assets/icons/plus.svg';
 import { Button, ButtonLink } from '../components/Button';
 import { Dialog } from '../components/Dialog';
-import { DocPreview } from '../components/DocPreview';
+import { DocPreview, PAGE_ASPECT } from '../components/DocPreview';
 import { ModuleChip } from '../components/ModuleChip';
 import { MiniPage } from '../components/PaperPage';
 import { fmtDate, plural } from '../lib/dates';
 import { getFile } from '../lib/fileStore';
 import { actions, docById, getState, moduleColor, useAppState } from '../state/store';
 import type { Doc } from '../state/types';
-import { useCornerOwl } from '../state/ui';
+import { showToast, useCornerOwl } from '../state/ui';
+import { hasDraft } from './doc/drafts';
 import { NotesPanel } from './doc/NotesPanel';
 import { pageAnnotations, pinNumbers } from './doc/notes';
 import { DocNotFound, useDocScreen } from './doc/shared';
@@ -19,7 +20,6 @@ import { useBack } from './doc/useBack';
 import './DocumentViewer.css';
 import { Icon } from '../components/Icon';
 
-const PAGE_W = 534;
 const PAGE_H = 755;
 const ZOOMS = [50, 75, 100, 125, 150, 175, 200];
 
@@ -71,7 +71,9 @@ function ViewerBody({ doc, color }: { doc: Doc; color: string }) {
     [pages, setParams],
   );
 
-  const toggleNotes = () =>
+  const toggleNotes = () => {
+    // The draft stays (drafts.ts); say so, so closing the panel never looks like it threw text away.
+    if (notesOpen && hasDraft(doc.id)) showToast({ text: 'Draft kept for next time' }, 4000);
     setParams(
       (prev) => {
         const next = new URLSearchParams(prev);
@@ -81,10 +83,11 @@ function ViewerBody({ doc, color }: { doc: Doc; color: string }) {
       },
       { replace: true },
     );
+  };
 
-  // Keyboard paging: ArrowLeft/Right and PageUp/Down (not while typing).
-  const pageRef = useRef(page);
-  pageRef.current = page;
+  // Keyboard paging: ArrowLeft/Right and PageUp/Down (not while typing). Each press counts from the page
+  // in the address bar, which changes at once; `page` lags while route updates render, and any render in
+  // between (a page reporting its shape, say) would otherwise make fast repeats count from a stale page.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
@@ -93,32 +96,33 @@ function ViewerBody({ doc, color }: { doc: Doc; color: string }) {
       const d = e.key === 'ArrowRight' || e.key === 'PageDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'PageUp' ? -1 : 0;
       if (!d) return;
       e.preventDefault();
-      // Update the ref right away so fast key repeats count every press before React re-renders.
-      const n = Math.min(pages, Math.max(1, pageRef.current + d));
-      pageRef.current = n;
-      setPage(n);
+      // Clamped the same way as `page`, so ?page=99 on 12 pages steps from the page 12 on screen.
+      const live = /[?&]page=(\d+)/.exec(window.location.hash);
+      const current = Math.min(pages, Math.max(1, (live && parseInt(live[1], 10)) || 1));
+      setPage(current + d);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [setPage, pages]);
 
-  // 100% = the Figma page (534 x 755), shrunk to fit the viewer on smaller windows.
+  // 100% = the page in its own shape, at most as tall as the Figma page (755; 534 wide for A4-like pages),
+  // shrunk to fit the viewer on smaller windows. Slides (landscape PDF pages) fill the stage width.
   const stageRef = useRef<HTMLDivElement>(null);
-  const [fit, setFit] = useState(PAGE_W);
+  const [stage, setStage] = useState({ w: 534 + 24, h: PAGE_H });
+  const [aspect, setAspect] = useState(PAGE_ASPECT);
   useLayoutEffect(() => {
     const el = stageRef.current;
     if (!el) return;
-    const update = () => {
-      const w = el.clientWidth - 24;
-      const h = el.clientHeight;
-      setFit(Math.round(Math.max(160, Math.min(PAGE_W, w, (h * PAGE_W) / PAGE_H))));
-    };
+    const update = () => setStage((s) => (s.w === el.clientWidth && s.h === el.clientHeight ? s : { w: el.clientWidth, h: el.clientHeight }));
     update();
     const ro = new ResizeObserver(update);
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
+  const fit = Math.round(Math.max(160, Math.min(stage.w - 24, stage.h * aspect, PAGE_H * aspect)));
   const width = Math.round((fit * zoom) / 100);
+  const atMinZoom = zoom <= ZOOMS[0];
+  const atMaxZoom = zoom >= ZOOMS[ZOOMS.length - 1];
 
   // Keep the current page's thumbnail in view by scrolling the rail itself. Not scrollIntoView():
   // in Chromium that moves the sequential focus starting point, so the next Tab would jump into the rail.
@@ -217,7 +221,7 @@ function ViewerBody({ doc, color }: { doc: Doc; color: string }) {
                 aria-current={p === page ? 'page' : undefined}
                 onClick={() => setPage(p)}
               >
-                {doc.hasFile ? <LazyThumb doc={previewDoc} page={p} active={p === page} /> : <MiniPage active={p === page} />}
+                {doc.hasFile ? <LazyThumb doc={previewDoc} page={p} active={p === page} aspect={aspect} /> : <MiniPage active={p === page} />}
                 <span className="viewer__thumb-num">{p}</span>
               </button>
             ))}
@@ -226,11 +230,14 @@ function ViewerBody({ doc, color }: { doc: Doc; color: string }) {
           <div className="viewer__stage" ref={stageRef}>
             <div className="viewer__page" style={{ width }}>
               <DocPreview
-                key={doc.hasFile && doc.kind === 'PDF' ? zoom : undefined}
                 doc={previewDoc}
                 page={page}
                 highlights={ann.highlights}
                 markers={ann.markers}
+                fit="grow"
+                width={width}
+                textLayer
+                onAspect={setAspect}
               />
             </div>
           </div>
@@ -240,17 +247,27 @@ function ViewerBody({ doc, color }: { doc: Doc; color: string }) {
               Page {page} of {pages}
             </span>
             <span className="viewer__divider" aria-hidden="true" />
+            {/* aria-disabled, not disabled: the pressed button keeps focus at 50% / 200%. */}
             <div className="viewer__zoom" role="group" aria-label="Zoom">
-              <button type="button" className="viewer__zoom-btn" aria-label="Zoom out" disabled={zoom <= ZOOMS[0]} onClick={() => zoomStep(-1)}>
+              <button
+                type="button"
+                className="viewer__zoom-btn"
+                aria-label="Zoom out"
+                aria-disabled={atMinZoom || undefined}
+                onClick={() => !atMinZoom && zoomStep(-1)}
+              >
                 <img src={minusIcon} alt="" width={16} height={16} />
               </button>
-              <span className="viewer__zoom-level">{zoom}%</span>
+              <span className="viewer__zoom-level" aria-live="polite">
+                <span className="visually-hidden">Zoom </span>
+                {zoom}%
+              </span>
               <button
                 type="button"
                 className="viewer__zoom-btn"
                 aria-label="Zoom in"
-                disabled={zoom >= ZOOMS[ZOOMS.length - 1]}
-                onClick={() => zoomStep(1)}
+                aria-disabled={atMaxZoom || undefined}
+                onClick={() => !atMaxZoom && zoomStep(1)}
               >
                 <img src={plusIcon} alt="" width={16} height={16} />
               </button>
@@ -258,7 +275,8 @@ function ViewerBody({ doc, color }: { doc: Doc; color: string }) {
           </div>
         </section>
 
-        {notesOpen && <NotesPanel doc={doc} page={page} pins={pins} onGoToPage={setPage} />}
+        {/* Numbered pins match the markers drawn on demo pages; real files have no markers to point to. */}
+        {notesOpen && <NotesPanel doc={doc} page={page} pins={pins} showPins={!doc.hasFile} onGoToPage={setPage} />}
       </div>
 
       <Dialog
@@ -280,9 +298,11 @@ function ViewerBody({ doc, color }: { doc: Doc; color: string }) {
 }
 
 /** Rail thumbnail of a real file: rendered only once it scrolls into view. */
-function LazyThumb({ doc, page, active }: { doc: Doc; page: number; active: boolean }) {
+function LazyThumb({ doc, page, active, aspect }: { doc: Doc; page: number; active: boolean; aspect: number }) {
   const ref = useRef<HTMLSpanElement>(null);
   const [visible, setVisible] = useState(false);
+  // The frame takes the page's own shape (slides are wide); until this page is read, the shown page's shape.
+  const [own, setOwn] = useState<number | null>(null);
   useEffect(() => {
     const el = ref.current;
     if (!el || visible) return;
@@ -298,13 +318,27 @@ function LazyThumb({ doc, page, active }: { doc: Doc; page: number; active: bool
     io.observe(el);
     return () => io.disconnect();
   }, [visible]);
-  const preview = <DocPreview doc={doc} page={page} highlights={[]} showPageNumber={false} />;
+  const isPdf = doc.kind === 'PDF';
+  const a = isPdf ? (own ?? aspect) : PAGE_ASPECT;
+  // Inner box of the 64 x 90 frame is 60 x 86; A4-like pages keep exactly that, like the Mini Page.
+  const innerH = Math.abs(a - PAGE_ASPECT) < 0.03 ? 86 : Math.min(86, Math.max(20, Math.round(60 / a)));
+  const innerW = Math.min(60, Math.round(innerH * a));
+  const preview = (
+    <DocPreview doc={doc} page={page} highlights={[]} showPageNumber={false} onAspect={isPdf ? setOwn : undefined} />
+  );
   return (
-    <span ref={ref} className={`viewer__lazy${active ? ' viewer__lazy--on' : ''}`} aria-hidden="true">
+    <span
+      ref={ref}
+      className={`viewer__lazy${active ? ' viewer__lazy--on' : ''}`}
+      style={innerH !== 86 ? { height: innerH + 4 } : undefined}
+      aria-hidden="true"
+    >
       {!visible ? (
         <MiniPage />
-      ) : doc.kind === 'PDF' ? (
-        preview
+      ) : isPdf ? (
+        <span className="viewer__lazy-pdf" style={innerW < 60 ? { width: innerW } : undefined}>
+          {preview}
+        </span>
       ) : (
         // Text pages are laid out at the full page width and scaled down, so the thumbnail is a true miniature.
         <span className="viewer__lazy-scale">{preview}</span>

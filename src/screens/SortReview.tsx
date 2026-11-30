@@ -123,7 +123,11 @@ export function SortReview() {
 
   if (!suggested.length && !unsorted.length) return <AllClear focusHeading={filedHere} />;
 
-  const draftOf = (doc: Doc) => drafts[doc.id] ?? initialDraft(doc);
+  const draftOf = (doc: Doc) => {
+    const d = drafts[doc.id] ?? initialDraft(doc);
+    // A module renamed or removed since it was picked (maybe in another tab) can't be filed to: pick again.
+    return d.module && !state.modules.some((m) => m.code === d.module) ? { ...d, module: null } : d;
+  };
   const patch = (doc: Doc, p: Partial<Draft>) => setDrafts((d) => ({ ...d, [doc.id]: { ...(d[doc.id] ?? initialDraft(doc)), ...p } }));
   const touch = (id: string) => setTouched((t) => (t[id] ? t : { ...t, [id]: true }));
 
@@ -201,10 +205,13 @@ export function SortReview() {
   };
 
   const confirmAll = () => {
-    // A suggested row with a broken date blocks everything, so nothing is filed with a date the student did not mean.
+    // A suggested row with a broken date, or whose module was renamed or removed, blocks everything,
+    // so nothing is filed with a date or module the student did not mean.
     const broken = suggested.find((doc) => !resolve(doc));
     if (broken) {
-      showMissing(broken, draftOf(broken));
+      const draft = draftOf(broken);
+      if (!draft.module) showToast({ text: `${broken.fileName} needs a module` });
+      showMissing(broken, draft);
       return;
     }
     const filed: Doc[] = [];
