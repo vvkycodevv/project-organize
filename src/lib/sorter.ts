@@ -20,6 +20,8 @@ export interface SortDecision {
   date: string;
   /** Where the date came from; 'drop' means the owl found none and used the drop day. */
   dateSource: DateSource;
+  /** The semester week the date was read from ("W09", "L9", "week 9"); a calendar week ("KW45") is a fixed date. */
+  dateWeek?: number;
   title: string;
   reason: string;
   firstText: string;
@@ -130,7 +132,7 @@ function isoWeekMonday(year: number, n: number): string | null {
   return addDays(monday, 3).startsWith(`${year}-`) ? monday : null;
 }
 
-function decideDate(fileName: string, ex: Extracted, file: File, ctx: SortContext): { date: string; why: string; source: DateSource } {
+function decideDate(fileName: string, ex: Extracted, file: File, ctx: SortContext): { date: string; why: string; source: DateSource; week?: number } {
   const { settings, today } = ctx;
   if (settings.dateFrom === 'file') {
     return { date: toISO(new Date(file.lastModified || Date.now())), why: 'using the file date', source: 'file' };
@@ -146,7 +148,7 @@ function decideDate(fileName: string, ex: Extracted, file: File, ctx: SortContex
     const wk = head.match(WEEK_RE) ?? head.match(LECTURE_RE);
     if (wk) {
       const n = Number(wk[1]);
-      if (n >= 1 && n <= weeks) return { date: inWeek(n), why: `it's from week ${n}`, source: 'week' };
+      if (n >= 1 && n <= weeks) return { date: inWeek(n), why: `it's from week ${n}`, source: 'week', week: n };
     }
     const kw = head.match(CALENDAR_WEEK_RE);
     if (kw) {
@@ -157,7 +159,7 @@ function decideDate(fileName: string, ex: Extracted, file: File, ctx: SortContex
         const monday = isoWeekMonday(year, n);
         if (!monday) continue;
         const week = semesterWeek(monday, settings.semesterStart);
-        if (week >= 1 && week <= weeks) return { date: inWeek(week), why: `it's from calendar week ${n}`, source: 'week' };
+        if (week >= 1 && week <= weeks) return { date: inWeek(week), why: `it's from calendar week ${n}`, source: 'calendarWeek' };
       }
     }
   }
@@ -292,7 +294,7 @@ export function decide(file: File, ex: Extracted, ctx: SortContext): SortDecisio
   const second = scored[1]?.score ?? 0;
   const confident = !!best && best.score >= AUTO_THRESHOLD && best.score - second >= AUTO_MARGIN;
 
-  const { date, why: dateWhy, source: dateSource } = decideDate(file.name, ex, file, ctx);
+  const { date, why: dateWhy, source: dateSource, week: dateWeek } = decideDate(file.name, ex, file, ctx);
 
   // Settings > "Title comes from" decides for every file, placed or not; Sort Review shows the file name beside it.
   // Markdown is read again here, so a code fence, front matter or a table row never becomes the title.
@@ -337,7 +339,7 @@ export function decide(file: File, ex: Extracted, ctx: SortContext): SortDecisio
     reason = 'No module code in the file name and nothing I recognised inside.';
   }
 
-  return { module: confident ? best!.m.code : null, guesses, date, dateSource, title, reason, firstText };
+  return { module: confident ? best!.m.code : null, guesses, date, dateSource, ...(dateWeek ? { dateWeek } : {}), title, reason, firstText };
 }
 
 export function kindLabel(kind: FileKind): string {

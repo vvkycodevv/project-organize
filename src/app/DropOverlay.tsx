@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Owl } from '../components/Owl/Owl';
 import { SpeechBubble } from '../components/SpeechBubble';
 import { filesFromDataTransfer, hasFiles } from '../components/DropZone';
-import { getUi, setUi, useUi } from '../state/ui';
+import { emptyFolderDropped, getUi, setUi, useUi } from '../state/ui';
 import { useStore } from '../state/store';
 import { usePrefersReducedMotion } from '../lib/usePrefersReducedMotion';
 import { getPageDropHandler, handleWindowDrop } from './dropFlow';
@@ -71,6 +71,7 @@ export function DropOverlay() {
       void filesFromDataTransfer(e.dataTransfer).then((files) => {
         if (!files.length) {
           setUi({ overlay: 'none' });
+          emptyFolderDropped();
           return;
         }
         handleWindowDrop(files);

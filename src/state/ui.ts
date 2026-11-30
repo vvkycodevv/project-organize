@@ -7,6 +7,8 @@ export interface Toast {
   text: string;
   actionLabel?: string;
   actionTo?: string;
+  /** Navigation state for the action (the Timeline opens on `{ week }`). */
+  actionState?: unknown;
   /** No countdown: stays until used, dismissed, replaced or the student leaves the screen. */
   sticky?: boolean;
 }
@@ -77,6 +79,14 @@ export function showToast(t: Omit<Toast, 'id' | 'sticky'>, ms = t.actionLabel &&
   setUi({ toast: { ...t, id: ++toastId, sticky: !Number.isFinite(ms) } });
   startToastTimer(ms);
 }
+/**
+ * A drop with nothing to sort in it. The drop held files (the handlers check that first), so they were
+ * folders that are empty or hold only hidden files. Decided from the files read during the drop: the
+ * browser empties the drop's data once the event is over.
+ */
+export function emptyFolderDropped() {
+  showToast({ text: 'Nothing to sort in that folder' });
+}
 export function hideToast() {
   window.clearTimeout(toastTimer);
   setUi({ toast: null });
@@ -88,6 +98,11 @@ export function pauseToast() {
 export function resumeToast() {
   window.clearTimeout(toastTimer);
   if (s.toast && !s.toast.sticky) startToastTimer(Math.min(toastMs, 4000));
+}
+
+/** The owl asking for help with files that still need a module: "this one" for one file, "these" for more. */
+export function owlNotSure(waiting: number): string {
+  return waiting === 1 ? 'Not sure where this one goes.\nHelp me out?' : 'Not sure where these go.\nHelp me out?';
 }
 
 let overrideTimer: number | undefined;

@@ -4,9 +4,9 @@ import { ButtonLink } from '../components/Button';
 import { DropZone } from '../components/DropZone';
 import { fmtDate, plural } from '../lib/dates';
 import { setPageDropHandler } from '../app/dropFlow';
-import { listSummary, sortFiles, useSorting, type SortJob } from '../state/sorting';
+import { isCurrent, jobNow, listSummary, sortFiles, useSorting, type SortJob } from '../state/sorting';
 import { docById, findModule, moduleColor, suggestedDocs, unsortedDocs, useAppState } from '../state/store';
-import { useCornerOwl } from '../state/ui';
+import { owlNotSure, useCornerOwl } from '../state/ui';
 import type { AppState } from '../state/types';
 import './DropPage.css';
 
@@ -16,24 +16,28 @@ const drop = (files: File[]) => void sortFiles(files);
  * The rows to list. The sorting store keeps only the files still being read when a new batch starts, so a
  * batch dropped before the previous one finished would push that batch's finished rows off the list.
  * While the page is open such a batch joins the list instead: both batches stay listed, finished rows included.
- * A batch dropped once nothing is being read starts a fresh list, as in the store.
+ * A batch dropped once nothing is being read starts a fresh list, as in the store, and so does a sign-in or
+ * sign-out (resetSorting). Rows of a library replaced since, here or in another tab, are not listed.
  */
 function useListedJobs(): SortJob[] {
-  const { jobs } = useSorting();
-  const [listed, setListed] = useState({ from: jobs, list: jobs });
-  if (listed.from === jobs) return listed.list;
-  const list = mergeJobs(listed.list, jobs);
-  setListed({ from: jobs, list });
-  return list;
+  const { jobs, generation } = useSorting();
+  const [listed, setListed] = useState({ from: jobs, generation, list: jobs });
+  let list = listed.list;
+  if (listed.from !== jobs || listed.generation !== generation) {
+    list = listed.generation === generation ? mergeJobs(listed.list, jobs) : jobs;
+    setListed({ from: jobs, generation, list });
+  }
+  return list.filter((j) => isCurrent(j.token));
 }
 
 function mergeJobs(prev: SortJob[], jobs: SortJob[]): SortJob[] {
   const byId = new Map(jobs.map((j) => [j.id, j]));
   const known = new Set(prev.map((j) => j.id));
   const added = jobs.filter((j) => !known.has(j.id));
-  if (added.length && !prev.some((j) => j.status === 'reading')) return jobs;
-  // Rows the store has let go of are finished and no longer change: keep them as they are.
-  return [...prev.map((j) => byId.get(j.id) ?? j), ...added];
+  if (added.length && !prev.some((j) => byId.get(j.id)?.status === 'reading')) return jobs;
+  // Rows the store has let go of are finished and no longer change: keep them as they are. A row it let go
+  // of while still being read was stopped (its library was replaced): that one goes.
+  return [...prev.filter((j) => byId.has(j.id) || j.status !== 'reading').map((j) => byId.get(j.id) ?? j), ...added];
 }
 
 /** 2.6 Drop / Sorting (144:2720) and 2.6e Drop / Idle (144:2737). */
@@ -48,18 +52,15 @@ export function DropPage() {
   }, []);
 
   const reading = visible.some((j) => j.status === 'reading');
-  // Files the Unsorted folder setting already filed are done; only the ones waiting for a module need help.
-  const stillUnsorted = visible.some((j) => {
-    const doc = j.status === 'review' && !filedInUnsorted(j) ? docById(state, j.docId) : undefined;
-    return !!doc && !doc.module;
-  });
+  // Files the Unsorted folder setting filed are done; only the ones still waiting for a module need help.
+  const stillUnsorted = visible.filter((j) => jobNow(j, state) === 'waiting').length;
   // Figma 44:1138 counts the files that need help ("Review 1 file" next to one "Needs review" row);
   // with none left the button still leads to confirming the suggestions.
   const reviewCount = unsortedDocs(state).length || suggestedDocs(state).length;
 
   useCornerOwl(
     reading ? 'eating' : stillUnsorted ? 'confused' : 'idle',
-    reading ? "Sorting…\nI'll shout if I get stuck" : stillUnsorted ? 'Not sure where this one goes.\nHelp me out?' : 'Drop files on me',
+    reading ? "Sorting…\nI'll shout if I get stuck." : stillUnsorted ? owlNotSure(stillUnsorted) : 'Drop files on me',
   );
 
   const idle = visible.length === 0;
@@ -87,7 +88,7 @@ export function DropPage() {
         <>
           <section className="drop-page__list" aria-labelledby="drop-page-list-title">
             <h2 id="drop-page-list-title" className="drop-page__list-title">
-              {reading ? `Sorting ${plural(visible.length, 'document')}` : listSummary(visible)}
+              {reading ? `Sorting ${plural(visible.length, 'document')}` : listSummary(visible, state)}
             </h2>
             <ul className="drop-page__rows" aria-live="polite">
               {visible.map((job) => (
@@ -113,36 +114,46 @@ export function DropPage() {
   );
 }
 
-/** The sorter's message for a file that Settings > "Files I can't place": Unsorted folder has filed. */
-const FILED_IN_UNSORTED = 'Filed in Unsorted';
-const filedInUnsorted = (job: SortJob) => job.status === 'review' && job.message === FILED_IN_UNSORTED;
-
 /**
- * Where a listed file is now. A file that waited for a module and was filed since (in Sort Review or the
- * document itself) says where it went instead of still asking for review.
+ * Where a listed file is now, read from the library. A file that waited for a module and was filed since
+ * (in Sort Review or the document itself) says where it went; a deleted one says so.
  */
 function filedModule(job: SortJob, state: AppState): string | null {
-  const doc = docById(state, job.docId);
-  if (job.status === 'sorted') return doc?.module ?? job.module ?? null;
-  return job.status === 'review' ? (doc?.module ?? null) : null;
+  const now = jobNow(job, state);
+  return now === 'filed' || now === 'restored' ? (docById(state, job.docId)?.module ?? null) : null;
 }
 
 function statusText(job: SortJob, state: AppState): string {
-  if (job.status === 'reading') return 'Reading the file…';
+  const now = jobNow(job, state);
   const doc = docById(state, job.docId);
-  if (job.status === 'sorted') return `Sorted to ${doc?.module ?? job.module} > ${fmtDate(doc?.date ?? job.date ?? '')}`;
-  if (job.status === 'review' && doc?.module) return `Filed to ${doc.module} > ${fmtDate(doc.date)}`;
-  // With the Unsorted folder setting the sorter says "Filed in Unsorted".
-  if (filedInUnsorted(job)) return FILED_IN_UNSORTED;
-  if (job.status === 'review') {
-    // Say what Sort Review will offer: "no module found" only when the owl has no guess at all.
-    const top = doc?.guesses.find((g) => {
-      const m = findModule(state, g.code);
-      return !!m && !m.archived;
-    });
-    return top ? `Needs review: could be ${top.code}` : 'Needs review: no module found';
+  // Without a module a file is in the Unsorted folder or waits in Sort Review, as Settings say now.
+  const toFolder = state.settings.unplaceable === 'folder';
+  switch (now) {
+    case 'reading':
+      return 'Reading the file…';
+    case 'error':
+      return job.message ?? "Couldn't read this file";
+    case 'deleted':
+      return 'Deleted';
+    case 'duplicate':
+      if (doc?.module) return `Already in ${doc.module} > ${fmtDate(doc.date)}`;
+      return toFolder ? 'Already in Unsorted' : 'Already waiting in Sort Review';
+    case 'restored':
+      if (doc?.module) return `Brought back to ${doc.module} > ${fmtDate(doc.date)}`;
+      return toFolder ? 'Brought back to Unsorted' : 'Brought back to Sort Review';
+    case 'filed':
+      return `${job.status === 'sorted' ? 'Sorted to' : 'Filed to'} ${doc!.module} > ${fmtDate(doc!.date)}`;
+    case 'unsorted':
+      return 'Filed in Unsorted';
+    case 'waiting': {
+      // Say what Sort Review will offer: "no module found" only when the owl has no guess at all.
+      const top = doc?.guesses.find((g) => {
+        const m = findModule(state, g.code);
+        return !!m && !m.archived;
+      });
+      return top ? `Needs review: could be ${top.code}` : 'Needs review: no module found';
+    }
   }
-  return job.message ?? (job.status === 'error' ? "Couldn't read this file" : 'Needs review');
 }
 
 /** Sort Row (44:1109): thumbnail, file name, progress bar, status. Filed rows open the document. */
@@ -151,8 +162,9 @@ function SortRow({ job, state }: { job: SortJob; state: AppState }) {
   const color = module ? moduleColor(state, module) : undefined;
   const kind = job.kind ?? job.fileName.split('.').pop()?.slice(0, 4).toUpperCase() ?? 'FILE';
   const pct = Math.round(Math.max(0, Math.min(1, job.progress)) * 100);
-  // A filed row reads as done (muted like "Sorted to ..."); a row that waits for a module stands out.
-  const statusMod = job.status === 'review' && (module || filedInUnsorted(job)) ? 'filed' : job.status;
+  // A row that waits for a module stands out; done rows ("Sorted to …", "Deleted") are muted.
+  const now = jobNow(job, state);
+  const statusMod = now === 'waiting' ? 'review' : now;
   // The kind label is text in the module colour: darkened to ink on paper in the light theme.
   const thumbStyle = color
     ? { color: `color-mix(in oklab, ${color} var(--module-text-mix, 100%), black)`, background: `color-mix(in srgb, ${color} 10%, transparent)` }
