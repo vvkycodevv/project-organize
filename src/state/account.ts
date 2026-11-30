@@ -1,14 +1,14 @@
 /**
  * Local accounts for user tests. There is no server: nothing is checked and the password
- * is never stored. Signing in only records who is using this browser's library.
+ * is never stored.
  *
- * - Sign in keeps the library already in this browser; with none, it opens the sample
- *   library so there is something to explore.
- * - Create account starts a new, empty library and goes to setup.
- * - Sign out keeps the library, so signing in again brings it back.
+ * Every sign-in starts the same way, so each tester gets the real first-run experience:
+ * a new, empty library, then onboarding (setup step 1 and 2), then the empty dashboard.
+ * Sign in and Create account differ only in where the display name comes from.
+ * A sign-in lasts for this browser tab; a new visit starts at the sign-in screen again.
  */
 import { loadScenario } from './demo';
-import { getState, setState } from './store';
+import { getState, SESSION_KEY, setState } from './store';
 import { setUi } from './ui';
 
 /** "lena.meier@stud.hslu.ch" -> "Lena Meier". */
@@ -21,32 +21,42 @@ export function nameFromEmail(email: string): string {
     .join(' ');
 }
 
-/** Loading a library resets settings; keep the display preferences the person already chose. */
-async function loadKeepingPrefs(scenario: 'fresh' | 'returning') {
-  const { appearance, speechBubbles, cornerOwl } = getState().settings;
-  await loadScenario(scenario);
-  setState((s) => ({ ...s, settings: { ...s.settings, appearance, speechBubbles, cornerOwl } }));
+export function markSession() {
+  try {
+    sessionStorage.setItem(SESSION_KEY, '1');
+  } catch {
+    // Storage blocked: the sign-in still holds until the page is reloaded.
+  }
 }
 
-function resetUi() {
+/** New empty library (setup still pre-fills the semester, as in Figma 2.2 / 2.3). Keeps display preferences. */
+async function startFresh(name: string, email: string) {
+  const { appearance, speechBubbles, cornerOwl } = getState().settings;
+  await loadScenario('fresh');
+  setState((s) => ({
+    ...s,
+    account: { name, email },
+    // Real date for real testers; only the facilitator deep links pin the Figma demo date.
+    settings: { ...s.settings, appearance, speechBubbles, cornerOwl, userName: name, demoToday: undefined },
+  }));
+  markSession();
   setUi({ moduleFilter: 'all', toast: null, owlOverride: null });
 }
 
-export async function signIn(email: string) {
-  if (!getState().onboarded) await loadKeepingPrefs('returning');
-  const name = nameFromEmail(email) || getState().settings.userName;
-  setState((s) => ({ ...s, account: { name, email: email.trim() }, settings: { ...s.settings, userName: name } }));
-  resetUi();
+export function signIn(email: string) {
+  return startFresh(nameFromEmail(email), email.trim());
 }
 
-export async function signUp(name: string, email: string) {
-  await loadKeepingPrefs('fresh');
-  const n = name.trim() || nameFromEmail(email);
-  setState((s) => ({ ...s, account: { name: n, email: email.trim() }, settings: { ...s.settings, userName: n } }));
-  resetUi();
+export function signUp(name: string, email: string) {
+  return startFresh(name.trim() || nameFromEmail(email), email.trim());
 }
 
 export function signOut() {
   setState((s) => ({ ...s, account: undefined }));
-  resetUi();
+  try {
+    sessionStorage.removeItem(SESSION_KEY);
+  } catch {
+    // ignore
+  }
+  setUi({ moduleFilter: 'all', toast: null, owlOverride: null });
 }

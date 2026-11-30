@@ -52,7 +52,7 @@ const MODES: { id: Mode; label: string }[] = [
   { id: 'signup', label: 'Create account' },
 ];
 
-/** 2.0 Sign in / Create account. Nothing is validated yet: any input opens the app. */
+/** 2.0 Sign in / Create account. Nothing is validated yet: any input starts onboarding with an empty library. */
 export function Auth() {
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
@@ -87,13 +87,10 @@ export function Auth() {
     e.preventDefault();
     if (busy) return;
     setBusy(true);
-    if (mode === 'signup') {
-      await signUp(name, email);
-      navigate('/setup', { replace: true });
-    } else {
-      await signIn(email);
-      navigate('/dashboard', { replace: true });
-    }
+    // Both start a new, empty library and go through onboarding.
+    if (mode === 'signup') await signUp(name, email);
+    else await signIn(email);
+    navigate('/setup', { replace: true });
   };
 
   const panelId = `${uid}-panel`;

@@ -4,6 +4,7 @@ import { createHashRouter, Navigate, useNavigate, useParams, useSearchParams } f
 import { RouterProvider } from 'react-router/dom';
 import { loadScenario } from './state/demo';
 import { setState } from './state/store';
+import { markSession } from './state/account';
 import { setUi } from './state/ui';
 import { AppShell } from './app/AppShell';
 import { Auth } from './screens/Auth';
@@ -66,6 +67,7 @@ function DemoLink() {
     const s = (['fresh', 'returning', 'empty'] as const).find((x) => x === scenario) ?? 'returning';
     void loadScenario(s).then(() => {
       setState((st) => ({ ...st, account: { name: st.settings.userName, email: 'lena.meier@stud.hslu.ch' } }));
+      markSession();
       setUi({ moduleFilter: 'all', toast: null, owlOverride: null });
       navigate(params.get('to') ?? (s === 'fresh' ? '/setup' : '/dashboard'), { replace: true });
     });

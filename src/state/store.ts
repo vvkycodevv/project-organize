@@ -8,6 +8,16 @@ import { todayISO } from '../lib/dates';
 import { deleteDocData } from '../lib/fileStore';
 
 const STORAGE_KEY = 'nameless:v1';
+/** Set in sessionStorage on sign-in. Survives a reload, not a new visit, so every visit starts at sign-in. */
+export const SESSION_KEY = 'owlganize:session';
+
+function hasSession(): boolean {
+  try {
+    return sessionStorage.getItem(SESSION_KEY) === '1';
+  } catch {
+    return true;
+  }
+}
 
 export const DEFAULT_SETTINGS: Settings = {
   university: '',
@@ -36,6 +46,7 @@ function load(): AppState {
     if (parsed.version !== 1) return emptyState();
     return {
       ...parsed,
+      account: hasSession() ? parsed.account : undefined,
       settings: { ...DEFAULT_SETTINGS, ...parsed.settings },
       // "· new" highlights only last for the session in which the files were dropped
       docs: parsed.docs.map((d) => (d.isNew ? { ...d, isNew: false } : d)),

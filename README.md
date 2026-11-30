@@ -22,15 +22,13 @@ The product name lives in one place: `APP_NAME` in `src/config.ts` (and the `<ti
 
 The app opens on **Sign in / Create account** (`#/`, Figma 2.0 / 2.0b). For now nothing is validated and no password is kept: any input works.
 
-| Action | What happens |
-| --- | --- |
-| Sign in | Opens the library already in this browser. With none, it opens the sample library (5 modules, 62 documents, 2 unsorted) so there is something to explore. |
-| Create account | Starts a new, empty library and goes to setup (2.2, prefilled with HSLU, Autumn 2026). |
-| Avatar › Sign out | Back to the sign-in screen. The library stays in the browser, so signing in again brings it back. |
+Every sign-in starts the real first run: a **new, empty library**, then onboarding (2.2 Setup, 2.3 Modules, pre-filled with HSLU, Autumn 2026), then the empty dashboard (2.4). Sign in and Create account only differ in where the name comes from (the email, or the Name field).
+
+A sign-in lasts for the browser tab: a reload keeps you in, but a new visit starts at the sign-in screen again, and signing in replaces the previous tester's library. Avatar › Sign out also returns to the sign-in screen.
 
 ## For user tests and the presentation
 
-Facilitator deep links start a task from a known state (they also sign in the demo student). Paste into the address bar after the site URL:
+Facilitator deep links skip onboarding and start a task from a known state with the sample library (they also sign in the demo student). Paste into the address bar after the site URL:
 
 - `#/demo/returning?to=/timeline`
 - `#/demo/returning?to=/review`
@@ -38,7 +36,7 @@ Facilitator deep links start a task from a known state (they also sign in the de
 - `#/demo/empty?to=/dashboard`
 - `#/demo/fresh` (onboarding)
 
-Demo scenarios fix "today" to **Tue 10/11/2026** (week 9 of 14) so screens match Figma. A real setup uses the real date.
+Deep-link scenarios fix "today" to **Tue 10/11/2026** (week 9 of 14) so screens match Figma. A normal sign-in uses the real date.
 
 **Sample files** to drag in from the desktop are in `public/samples/` (online: `https://vvkycodevv.github.io/project-organize/samples/<file name>`):
 `ITPRB_W09_screens_v2.pdf`, `PRG1_L09_Classes (1).pptx`, `ex8_matrices.docx`, `Week9_team_notes.md`, `scan_0045.pdf`.
