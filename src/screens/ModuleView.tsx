@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { flushSync } from 'react-dom';
 import { Link, Navigate, useNavigate, useParams } from 'react-router';
 import { Button } from '../components/Button';
@@ -331,9 +331,14 @@ function About({
         <span className="module-view__spacer" />
 
         <div className="module-view__actions">
-          <Button variant="secondary" onClick={onTimeline}>
-            Show on timeline
-          </Button>
+          {/* An archived module is not on the timeline, so there is nothing to show there. */}
+          {module.archived ? (
+            <p className="module-view__hint">Archived modules are not on the timeline</p>
+          ) : (
+            <Button variant="secondary" onClick={onTimeline}>
+              Show on timeline
+            </Button>
+          )}
           <Button variant="secondary" onClick={onRename}>
             Rename module
           </Button>
@@ -368,20 +373,32 @@ function FilesPerWeek({ docs, color, settings, today }: { docs: Doc[]; color: st
 
   const summary = weeks.map((w, i) => `W${w} ${plural(counts[i], 'file')}`).join(', ');
 
-  // Up to 10 weeks every label reads "W3". Past that the slots are too narrow for "W10W11": the first
-  // label keeps the W and the rest are plain numbers; past 16 weeks only every other week is labelled,
-  // always with this week and the last one, and never two labels side by side.
+  // Bars sit closer together past 10 weeks. Which weeks get a label depends on the measured slot width.
   const dense = weeks.length > 10;
-  const step = weeks.length > 16 ? 2 : 1;
   const now = Math.min(Math.max(current, 1), last);
-  const anchors = [now, ...[1, last].filter((w) => w !== now && Math.abs(w - now) >= step)];
-  const labelled = (w: number) => anchors.includes(w) || ((w - 1) % step === 0 && anchors.every((a) => Math.abs(a - w) >= step));
-  const labelOf = (w: number) => (!dense || w === 1 ? `W${w}` : String(w));
+  const barsRef = useRef<HTMLDivElement>(null);
+  const [chart, setChart] = useState<{ width: number; gap: number; font: string } | null>(null);
+  useLayoutEffect(() => {
+    const el = barsRef.current;
+    if (!el) return;
+    const measure = () => {
+      const label = getComputedStyle(el.nextElementSibling?.firstElementChild ?? el);
+      const next = { width: el.clientWidth, gap: parseFloat(getComputedStyle(el).columnGap) || 0, font: `${label.fontSize} ${label.fontFamily}` };
+      setChart((c) => (c && c.width === next.width && c.gap === next.gap && c.font === next.font ? c : next));
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    // The label font may arrive after the first measurement: measure the label widths again then.
+    void document.fonts.ready.then(() => setChart((c) => c && { ...c }));
+    return () => ro.disconnect();
+  }, []);
+  const labels = useMemo(() => weekLabels(last, now, chart), [last, now, chart]);
 
   return (
     <div className={`module-view__weeks${dense ? ' module-view__weeks--dense' : ''}`}>
       <p className="module-view__label">Files per week</p>
-      <div className="module-view__bars" role="img" aria-label={`Files per week: ${summary}`}>
+      <div className="module-view__bars" ref={barsRef} role="img" aria-label={`Files per week: ${summary}`}>
         {weeks.map((w, i) => {
           const n = counts[i];
           return n ? (
@@ -399,11 +416,68 @@ function FilesPerWeek({ docs, color, settings, today }: { docs: Doc[]; color: st
       <div className="module-view__week-labels" aria-hidden="true">
         {weeks.map((w) => (
           <span key={w} className={w === current ? 'module-view__week-label--now' : undefined}>
-            {labelled(w) ? labelOf(w) : ''}
+            {labels.has(w) && <span>{labels.get(w)}</span>}
           </span>
         ))}
       </div>
       <p className="module-view__caption">{caption}</p>
     </div>
   );
+}
+
+/** Space kept between two week labels, in px. */
+const LABEL_GAP = 5;
+let measureCtx: CanvasRenderingContext2D | null | undefined;
+
+/** Text width in px for an 11px label (600 for this week's), or an estimate when canvas is missing. */
+function labelWidth(text: string, bold: boolean, font: string): number {
+  if (measureCtx === undefined) measureCtx = document.createElement('canvas').getContext('2d');
+  if (!measureCtx) return text.length * 7.5;
+  measureCtx.font = `${bold ? 600 : 400} ${font}`;
+  return measureCtx.measureText(text).width;
+}
+
+/**
+ * Which weeks of the files-per-week chart get a label, and what it reads. Labels are centred under
+ * their bar; the first and last one stay inside the chart when they are wider than their slot.
+ * Every label reads "W3" when they all fit like that. Otherwise the first keeps the W, the rest are
+ * plain numbers, and only every 2nd, 3rd, ... week is labelled, so no two labels run together.
+ * This week and the first and last week are always among them.
+ */
+function weekLabels(n: number, now: number, chart: { width: number; gap: number; font: string } | null): Map<number, string> {
+  const pick = (step: number, short: boolean) => {
+    const anchors = [now, ...[1, n].filter((w) => w !== now && Math.abs(w - now) >= step)];
+    const out = new Map<number, string>();
+    for (let w = 1; w <= n; w++) {
+      if (anchors.includes(w) || ((w - 1) % step === 0 && anchors.every((a) => Math.abs(a - w) >= step))) {
+        out.set(w, short && w !== 1 ? String(w) : `W${w}`);
+      }
+    }
+    return out;
+  };
+  // Not measured yet: a guess from the number of weeks.
+  if (!chart || chart.width <= 0) return pick(n > 16 ? 2 : 1, n > 10);
+
+  const { width, gap, font } = chart;
+  const pitch = (width + gap) / n;
+  const slot = pitch - gap;
+  const fits = (labels: Map<number, string>) => {
+    let prevRight = -Infinity;
+    for (const [w, text] of labels) {
+      const tw = labelWidth(text, w === now, font);
+      let left = (w - 1) * pitch + slot / 2 - tw / 2;
+      if (tw > slot && w === 1) left = 0;
+      else if (tw > slot && w === n) left = width - tw;
+      if (left - prevRight < LABEL_GAP) return false;
+      prevRight = left + tw;
+    }
+    return true;
+  };
+  const full = pick(1, false);
+  if (fits(full)) return full;
+  for (let step = 1; step < n; step++) {
+    const labels = pick(step, true);
+    if (fits(labels)) return labels;
+  }
+  return pick(n, true);
 }

@@ -215,13 +215,26 @@
   border-radius: 0;
   background: var(--color-border-strong);
 }
+/* Each label is centred under its bar even when it is wider than the bar's slot. The auto margins
+   centre it while it fits; when it does not, justify-content takes over: middle labels spill out evenly
+   on both sides, the first and last label stay inside the chart. */
 .module-view__week-labels > span {
   flex: 1 1 0;
   min-width: 0;
-  text-align: center;
+  display: flex;
+  justify-content: center;
   white-space: nowrap;
   font-size: 11px;
   color: var(--color-text-muted);
+}
+.module-view__week-labels > span:first-child {
+  justify-content: flex-start;
+}
+.module-view__week-labels > span:last-child {
+  justify-content: flex-end;
+}
+.module-view__week-labels > span > span {
+  margin: 0 auto;
 }
 .module-view__week-labels > .module-view__week-label--now {
   font-weight: 600;
@@ -305,6 +318,12 @@
   display: flex;
   flex-wrap: wrap;
   gap: 10px;
+}
+/* Takes the place of "Show on timeline" for an archived module */
+.module-view__hint {
+  flex: 1 1 100%;
+  font-size: 13px;
+  color: var(--color-text-muted);
 }
 
 @media (max-width: 1300px) {

@@ -5,9 +5,36 @@
   gap: 28px;
   padding-bottom: 160px;
 }
+/* The filter moves to its own row (on the right) before the title and its line get narrower
+   than 260px, so a long module name never squeezes the subtitle to a word per line. */
 .tl__header {
   position: relative;
   z-index: 3;
+  flex-wrap: wrap;
+  row-gap: 16px;
+}
+.tl__header .page-header__titles {
+  flex: 1 1 260px;
+}
+.tl__header .mfilter {
+  margin-left: auto;
+}
+/* Phones: the filter takes the whole row (as the module page's search does), its menu too */
+@media (max-width: 760px) {
+  .tl__header .mfilter {
+    flex: 1 1 100%;
+  }
+  .tl__header .mfilter__trigger {
+    width: 100%;
+  }
+  .tl__header .mfilter__trigger > img:last-child {
+    margin-left: auto;
+  }
+  .tl__header .mfilter__menu {
+    left: 0;
+    width: auto;
+    max-width: none;
+  }
 }
 
 .tl__area {
@@ -77,23 +104,33 @@
   font-weight: 600;
   color: var(--color-primary-text, var(--color-primary));
 }
-/* Selected week (the one the summary below lists): a tab-style bar on the header edge and a
-   full-ink label. Distinct from the current week's tint and from the full focus outline. */
+/* Selected week (the one the summary below lists): a tab-style bar on the top edge of its header
+   cell, a lifted cell and a full-ink label. The bar sits on the top edge because the Today chip
+   covers the bottom one. The current week's label turns from primary ink to full ink when selected,
+   so picking it changes the label too. Distinct from the current week's tint and from the focus ring. */
 .tl__col--selected .tl__col-label {
   font-weight: 600;
   color: var(--color-text);
 }
-.tl__col--now.tl__col--selected .tl__col-label {
-  color: var(--color-primary-text, var(--color-primary));
+.tl__col--selected::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: var(--head);
+  background: color-mix(in srgb, var(--color-primary) 10%, transparent);
+  pointer-events: none;
 }
 .tl__col--selected::after {
   content: '';
   position: absolute;
-  left: 18%;
-  right: 18%;
-  top: calc(var(--head) - 3px);
+  /* clear of the area's rounded corners in the first and last week */
+  left: max(18%, 6px);
+  right: max(18%, 6px);
+  top: 0;
   height: 3px;
-  border-radius: 2px 2px 0 0;
+  border-radius: 0 0 2px 2px;
   background: var(--color-primary-border, var(--color-primary));
   pointer-events: none;
 }
@@ -280,12 +317,20 @@
 }
 
 /* 2.8e empty (46:1906): 542 wide card, left edge at 240px of 1790, centred on the axis.
-   On narrower windows it slides left so it stays clear of the today line, as in the design. */
+   On narrower windows it slides left so it stays clear of the today line, as in the design.
+   The card is in the flow below the week strip (the strip, axis and today line are drawn behind it),
+   so the area grows when the card is taller than it, as on a phone, instead of cutting it off.
+   Centring it in the space under the strip puts it on the axis. */
+.tl__area--empty {
+  display: flex;
+  align-items: center;
+  padding: calc(var(--head) + 16px) 0 16px;
+}
 .tl__empty {
-  position: absolute;
-  left: clamp(16px, calc(var(--today, 50%) - 570px), 13.4%);
-  top: var(--axis);
+  position: relative;
   z-index: 4;
+  flex: none;
+  margin-left: clamp(16px, calc(var(--today, 50%) - 570px), 13.4%);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -293,7 +338,6 @@
   width: min(542px, calc(100% - 32px));
   padding: 28px 40px;
   text-align: center;
-  transform: translateY(-50%);
 }
 .tl__empty-title {
   font-family: var(--font-display);
@@ -319,5 +363,10 @@
   }
   .tl__col-label {
     font-size: 11px;
+  }
+}
+@media (max-width: 600px) {
+  .tl__empty {
+    padding: 24px 20px;
   }
 }
