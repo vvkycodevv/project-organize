@@ -575,7 +575,7 @@ function StorageCard({ settings, folderCopy }: { settings: AppSettings; folderCo
       {connected && (
         <div className="settings__library-actions">
           {status === 'prompt' && (
-            <Button size="sm" variant="primary" onClick={() => void allow()}>
+            <Button size="sm" variant="primary" className="settings__allow" onClick={() => void allow()}>
               Allow access to {settings.libraryLabel}
             </Button>
           )}

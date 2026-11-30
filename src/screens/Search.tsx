@@ -1,5 +1,5 @@
-import { useDeferredValue, useEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent } from 'react';
-import { Link, useLocation, useNavigate, useNavigationType, useSearchParams } from 'react-router';
+import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent } from 'react';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { eatFiles } from '../app/dropFlow';
 import { Button, ButtonLink } from '../components/Button';
 import { DocPreview } from '../components/DocPreview';
@@ -92,7 +92,7 @@ function rememberPlace(entry: string, docId: string) {
 const placeOf = (entry: string) => loadPlaces().find(([k]) => k === entry)?.[1] ?? null;
 /**
  * The key of the history entry on screen. The router stores it in history.state, which is
- * already up to date when the last ?q= of fast typing has not been rendered yet.
+ * already up to date while a navigation (Back, a link) is still being rendered.
  */
 const entryKey = (rendered: string) => ((window.history.state as { key?: unknown } | null)?.key as string | undefined) ?? rendered;
 
@@ -116,26 +116,19 @@ export function Search() {
   const today = useToday();
   const navigate = useNavigate();
   const location = useLocation();
-  const navigationType = useNavigationType();
   const [params, setParams] = useSearchParams();
   const urlQuery = params.get('q') ?? '';
   const filters = filtersFrom(params);
-  // The input keeps its own state and ?q= follows it. The router shows each new ?q= a little
-  // later (in a transition), so on a slow computer it can still be showing a value the field had
-  // a few keystrokes ago. Values this field wrote are listed until they show up: they are its
-  // own echo and never typed back into it. Anything else (Back, Forward, the top-bar Search
-  // link) is a change from outside, and the field follows it.
+  // The input keeps its own state and the URL follows it. Every write reaches the screen in the
+  // same render as the keystroke or filter pick that made it (see writeUrl), so ?q= never shows
+  // an older value than the field. A ?q= the field did not write (Back, Forward, the top-bar
+  // Search link) is a change from outside, and the field follows it.
   const [query, setQueryText] = useState(urlQuery);
-  const written = useRef<string[]>([]);
-  useEffect(() => {
-    const own = navigationType === 'REPLACE' ? written.current.indexOf(urlQuery) : -1;
-    if (own >= 0) {
-      written.current = written.current.slice(own + 1);
-      return;
-    }
-    written.current = [];
+  const [shownUrlQuery, setShownUrlQuery] = useState(urlQuery);
+  if (shownUrlQuery !== urlQuery) {
+    setShownUrlQuery(urlQuery);
     setQueryText(urlQuery);
-  }, [urlQuery, navigationType]);
+  }
   // Back from a document highlights the result it was opened from again.
   const [selectedId, setSelectedId] = useState<string | null>(() => placeOf(location.key));
   /** The result coming back after Back, until it is on screen (and scrolled to) or the student moves on. */
@@ -241,6 +234,15 @@ export function Search() {
   const loading = hasQuery && (!textCache || textCache.reading.size > 0 || allDocs.some((d) => !textCache.checked.has(d.id)));
   const noResults = hasQuery && !loading && results.length === 0;
   const emptyLibrary = allDocs.length === 0;
+  // The empty library's "Drop documents" button goes away once the chosen files arrive. Focus
+  // moves to the search field then, instead of falling to the page.
+  const pickedFiles = useRef(false);
+  useLayoutEffect(() => {
+    if (emptyLibrary || !pickedFiles.current) return;
+    pickedFiles.current = false;
+    const active = document.activeElement;
+    if (!active || active === document.body) inputRef.current?.focus();
+  }, [emptyLibrary]);
   // With filters on, say how many documents match without them.
   const unfiltered = useMemo(
     () => (noResults && filtersOn && !emptyLibrary ? searchDocs(allDocs, allModules, texts, deferredQuery).length : 0),
@@ -288,11 +290,11 @@ export function Search() {
   };
 
   const writeUrl = (q: string, f: SearchFilters) => {
-    // A filter change keeps ?q= as it is: only a new value is waited for.
-    const queued = written.current;
-    if ((queued.length ? queued[queued.length - 1] : urlQuery) !== q) queued.push(q);
     // Replace, never push: typing and filtering must not add a history entry per keystroke.
-    setParams(searchParams(q, f), { replace: true });
+    // flushSync: the router shows the new URL at once, not later in a transition. Otherwise, on a
+    // slow computer, the next keystroke would still see the filters (and ?q=) from before and
+    // write them back, dropping a filter that was just picked or characters just typed.
+    setParams(searchParams(q, f), { replace: true, flushSync: true });
   };
 
   const setQuery = (q: string) => {
@@ -521,7 +523,9 @@ export function Search() {
                 onChange={(e) => {
                   const files = Array.from(e.target.files ?? []);
                   e.target.value = '';
-                  if (files.length) void eatFiles(files);
+                  if (!files.length) return;
+                  pickedFiles.current = true;
+                  void eatFiles(files);
                 }}
               />
             </div>
