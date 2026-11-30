@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent, type PointerEvent } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type FormEvent, type KeyboardEvent, type PointerEvent } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router';
 import { Button } from '../components/Button';
 import { Field, Input } from '../components/Input';
@@ -11,7 +11,7 @@ import { useRouteFocus, useScreenTitle } from '../lib/useScreenFocus';
 import { cleanCode, cycleColor, nextModuleColor, suggestCode } from '../lib/modules';
 import { actions, getState, uid, useStore } from '../state/store';
 import { signOut } from '../state/account';
-import { clearSetupDraft, readSetupDraft, saveSetupDraft, type DraftRow } from '../state/setupDraft';
+import { clearSetupDraft, readSetupDraft, saveSetupDraft, setupDraftOwner, type DraftRow } from '../state/setupDraft';
 import type { Module } from '../state/types';
 import dragHandle from '../assets/icons/setup-drag-handle.svg';
 import './Setup.css';
@@ -26,6 +26,8 @@ export function Setup({ step }: { step: 1 | 2 }) {
   const signedIn = useStore((s) => !!s.account);
   // Step 2 needs the semester from step 1 (a typed link or a facilitator `to` can open it first).
   const hasSemester = useStore((s) => !!s.settings.semesterStart);
+  // A new sign-in (in any tab) is a new library: the steps start over instead of showing what was typed for the last one.
+  const library = useStore((s) => s.account?.id ?? '');
   const rootRef = useRef<HTMLDivElement>(null);
   useScreenTitle(`Set up, step ${step} of 2`);
   useRouteFocus(step === 1 ? '/setup' : '/setup/modules', rootRef);
@@ -33,7 +35,7 @@ export function Setup({ step }: { step: 1 | 2 }) {
   if (onboarded) return <Navigate to="/dashboard" replace />;
   if (step === 2 && !hasSemester) return <Navigate to="/setup" replace />;
   return (
-    <div key={step} ref={rootRef} tabIndex={-1} className={`setup setup--step${step}`}>
+    <div key={`${library}:${step}`} ref={rootRef} tabIndex={-1} className={`setup setup--step${step}`}>
       <div className="setup__brand">
         <BrandBar>
           <SetupAccount />
@@ -68,12 +70,26 @@ function SetupAccount() {
   );
 }
 
+/** Phone widths (the 480px rules in Setup.css): a smaller owl, and module rows on two lines without column headings. */
+const PHONE = '(max-width: 480px)';
+
+function subscribePhone(cb: () => void) {
+  const mq = window.matchMedia(PHONE);
+  mq.addEventListener('change', cb);
+  return () => mq.removeEventListener('change', cb);
+}
+
+function usePhone(): boolean {
+  return useSyncExternalStore(subscribePhone, () => window.matchMedia(PHONE).matches, () => false);
+}
+
 function SetupMascot({ mood, children }: { mood: OwlMood; children: string }) {
   const bubbles = useStore((s) => s.settings.speechBubbles);
+  const phone = usePhone();
   return (
     <div className="setup__mascot">
       {bubbles && <SpeechBubble className="setup__bubble">{children}</SpeechBubble>}
-      <Owl mood={mood} size={190} />
+      <Owl mood={mood} size={phone ? 120 : 190} />
     </div>
   );
 }
@@ -266,7 +282,10 @@ function ModulesStep() {
   const navigate = useNavigate();
   const location = useLocation();
   const reduced = usePrefersReducedMotion();
+  const phone = usePhone();
   const hintId = useId();
+  // The library these rows are typed for, fixed when the step opens (see saveSetupDraft).
+  const [draftOwner] = useState(setupDraftOwner);
   const [rows, setRows] = useState<Row[]>(initialRows);
   const [tried, setTried] = useState(false);
   const [dragId, setDragId] = useState<string | null>(null);
@@ -293,8 +312,8 @@ function ModulesStep() {
   // Typed rows are kept for this tab, so browser Back and Forward or a reload don't lose them.
   useEffect(() => {
     rowsRef.current = rows;
-    if (!finishing.current) saveSetupDraft(rows);
-  }, [rows]);
+    if (!finishing.current) saveSetupDraft(rows, draftOwner);
+  }, [rows, draftOwner]);
 
   // A drag still running when the step closes (sign-out, another tab) stops listening.
   useEffect(() => () => drag.current?.stop(), []);
@@ -541,7 +560,7 @@ function ModulesStep() {
                       aria-label={`Module ${i + 1} code (optional)`}
                       invalid={!!codeErr}
                       aria-describedby={codeErr ? msgId : undefined}
-                      placeholder={check.suggested[r.id] ?? 'Code'}
+                      placeholder={check.suggested[r.id] ?? (phone ? 'Code (optional)' : 'Code')}
                       autoComplete="off"
                       spellCheck={false}
                     />

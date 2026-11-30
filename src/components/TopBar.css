@@ -60,6 +60,7 @@
   background: var(--color-primary);
   clip-path: inset(0 var(--r, 0px) 0 var(--l, 0px) round var(--radius-sm));
   transition: clip-path var(--dur-tab) var(--ease-in-out);
+  pointer-events: none;
 }
 .view-switch__tab {
   position: relative;
@@ -159,10 +160,13 @@
 }
 
 /* Small windows and high zoom (250% and more): the switch joins the row instead of floating
-   over Search and Settings, and below 480px it gets its own row. */
+   over Search and Settings, and below 480px it gets its own row. It stays positioned, so the indicator
+   (and the tab offsets it is measured from) keep the switch as their box instead of the whole bar. */
 @media (max-width: 600px) {
   .view-switch {
-    position: static;
+    position: relative;
+    left: auto;
+    top: auto;
     transform: none;
   }
 }

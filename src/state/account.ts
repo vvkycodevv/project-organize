@@ -9,8 +9,9 @@
  */
 import { loadScenario } from './demo';
 import { clearSetupDraft } from './setupDraft';
-import { setSession, setState } from './store';
+import { setSession, setState, uid } from './store';
 import { resetSorting } from './sorting';
+import type { Account } from './types';
 import { setUi } from './ui';
 
 /** Name particles that stay lower case inside a name ("Anna von der Mühle"). */
@@ -55,13 +56,21 @@ export function markSession() {
   setSession(true);
 }
 
+/**
+ * The account for a new sign-in. Its id is new every time, even for the same email, so whatever was
+ * kept for the previous library (the setup draft) is never shown in the next one, in any tab.
+ */
+export function newAccount(name: string, email: string): Account {
+  return { name, email, id: uid('acct') };
+}
+
 /** New empty library with blank onboarding (nothing written in). Keeps display preferences (loadScenario does). */
 async function startFresh(name: string, email: string) {
   clearSetupDraft();
   await loadScenario('fresh');
   setState((s) => ({
     ...s,
-    account: { name, email },
+    account: newAccount(name, email),
     // Real date for real testers; only the facilitator deep links pin the Figma demo date.
     settings: { ...s.settings, userName: name, demoToday: undefined },
   }));

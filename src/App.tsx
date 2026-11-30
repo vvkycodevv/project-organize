@@ -4,9 +4,10 @@ import { createHashRouter, Navigate, useNavigate, useParams, useSearchParams } f
 import { RouterProvider } from 'react-router/dom';
 import { loadScenario, type Scenario } from './state/demo';
 import { setState } from './state/store';
-import { markSession } from './state/account';
+import { markSession, newAccount } from './state/account';
 import { clearSetupDraft } from './state/setupDraft';
 import { setUi } from './state/ui';
+import { useScreenTitle } from './lib/useScreenFocus';
 import { APP_NAME } from './config';
 import { ButtonLink } from './components/Button';
 import { AppShell } from './app/AppShell';
@@ -59,39 +60,74 @@ const router = createHashRouter([
 
 const SCENARIOS: readonly Scenario[] = ['fresh', 'returning', 'empty'];
 
-/** A `to` screen inside the app ("/timeline", "/search?q=risk"); anything else (other sites, "//host") is ignored. */
+/**
+ * A `to` screen inside the app ("/timeline", "/search?q=risk"), or null for anything else. The check is made
+ * on the address the browser builds from it: that drops tabs and line breaks, reads "\" as "/" and removes
+ * "/." segments, so "/\t/host" or "/.//host" would point at another site, which the router refuses with an error.
+ */
 function appRoute(to: string | null): string | null {
-  return to && to.startsWith('/') && !/^\/[/\\]/.test(to) ? to : null;
+  if (!to || !to.startsWith('/') || /[\p{Cc}\\]/u.test(to)) return null;
+  try {
+    const base = new URL('http://app.invalid/');
+    const url = new URL(to, base);
+    return url.origin === base.origin && !url.pathname.startsWith('//') ? to : null;
+  } catch {
+    return null;
+  }
 }
+
+/** Demo libraries load one after another, so a link left before its turn (React's StrictMode test run, a corrected link) loads nothing. */
+let demoQueue: Promise<void> = Promise.resolve();
 
 /**
  * Facilitator deep links for test sessions: #/demo/returning?to=/timeline loads a scenario
  * (fresh | returning | empty), signs in the demo student and opens the given screen.
- * Not linked from the app itself. An unknown scenario changes nothing and says so.
+ * Not linked from the app itself. An unknown scenario changes nothing and says so; correcting it
+ * in the address bar loads the corrected one.
  */
 function DemoLink() {
   const { scenario } = useParams();
   const [params] = useSearchParams();
   const navigate = useNavigate();
   const s = SCENARIOS.find((x) => x === scenario);
+  const to = appRoute(params.get('to'));
   useEffect(() => {
     if (!s) return;
-    clearSetupDraft();
-    void loadScenario(s).then(() => {
-      setState((st) => ({ ...st, account: { name: st.settings.userName, email: 'lena.meier@stud.hslu.ch' } }));
+    let live = true;
+    const job = demoQueue.then(async () => {
+      if (!live) return;
+      clearSetupDraft();
+      await loadScenario(s);
+      // Once loaded, the library is signed in even if the link was left meanwhile, so it is never half set up.
+      setState((st) => ({ ...st, account: newAccount(st.settings.userName, 'lena.meier@stud.hslu.ch') }));
       markSession();
       setUi({ moduleFilter: 'all', toast: null, owlOverride: null });
-      navigate(appRoute(params.get('to')) ?? (s === 'fresh' ? '/setup' : '/dashboard'), { replace: true });
+      if (!live) return;
+      const home = s === 'fresh' ? '/setup' : '/dashboard';
+      try {
+        await navigate(to ?? home, { replace: true });
+      } catch {
+        // The router refused the screen: open the scenario's usual start instead of a blank page.
+        await navigate(home, { replace: true });
+      }
     });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-  if (s) return null;
+    // A failed load is reported, and the next link still gets its turn.
+    demoQueue = job.catch((e: unknown) => console.error(e));
+    return () => {
+      live = false;
+    };
+  }, [s, to, navigate]);
+  return s ? null : <UnknownDemo name={scenario ?? ''} />;
+}
+
+function UnknownDemo({ name }: { name: string }) {
+  useScreenTitle('Unknown demo link');
   return (
     <main className="page docnf" style={{ minHeight: '100%' }}>
       <div className="empty-state docnf__box">
         <h1 className="empty-state__title">Unknown demo link</h1>
         <p className="empty-state__text">
-          There is no demo called “{scenario}”. Use fresh, returning or empty, for example #/demo/returning. Nothing was changed.
+          There is no demo called “{name}”. Use fresh, returning or empty, for example #/demo/returning. Nothing was changed.
         </p>
         <ButtonLink to="/" variant="secondary">
           Open {APP_NAME}
