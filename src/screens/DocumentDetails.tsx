@@ -8,11 +8,11 @@ import { ModuleSelect } from '../components/ModuleSelect';
 import { APP_NAME } from '../config';
 import { fmtDate, fmtSize, parseDisplayDate, plural } from '../lib/dates';
 import { libraryPath, writeToLibrary } from '../lib/library';
-import { actions, activeModules, DEFAULT_SETTINGS, docById, getState, moduleColor, useAppState } from '../state/store';
+import { actions, activeModules, DEFAULT_SETTINGS, docById, findModule, getState, moduleColor, useAppState } from '../state/store';
 import type { AppState, Doc } from '../state/types';
 import { showToast, useCornerOwl } from '../state/ui';
 import { latestNote } from './doc/notes';
-import { DocNotFound, useDocScreen, whenDocScreensClosed } from './doc/shared';
+import { DocMenu, DocNotFound, useDocScreen, whenDocScreensClosed } from './doc/shared';
 import './DocumentDetails.css';
 
 const MODULE_FIELD_ID = 'details-module';
@@ -35,6 +35,16 @@ function extOf(name: string): string {
   return m ? m[0] : '';
 }
 
+/** Characters no file name can have (the same rule as the library folder, lib/library.ts). */
+const BAD_NAME_CHARS = /[\\/:*?"<>|]+/g;
+const cleanFileName = (v: string) => v.replace(BAD_NAME_CHARS, '-').replace(/\s+/g, ' ').trim();
+
+/** A module a document can be filed in: one that exists, and is not archived unless it is the document's own. */
+function canFileIn(s: AppState, code: string | null, own: string | null): code is string {
+  const m = findModule(s, code);
+  return !!m && (!m.archived || m.code === own);
+}
+
 function DetailsBody({ doc, state }: { doc: Doc; state: AppState }) {
   useDocScreen(doc.id);
   const navigate = useNavigate();
@@ -43,8 +53,18 @@ function DetailsBody({ doc, state }: { doc: Doc; state: AppState }) {
   const [module, setModule] = useState<string | null>(doc.module);
   const [dateText, setDateText] = useState(fmtDate(doc.date));
   const [fileName, setFileName] = useState(doc.fileName);
+  // The hint stays after the name was cleaned on blur, so the form does not jump under the pointer.
+  const [nameCleaned, setNameCleaned] = useState(false);
   const [showErrors, setShowErrors] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+
+  // The stored module changed under the form (renamed in Settings, maybe in another tab, or "Move to module"):
+  // an unchanged Module field follows it, so saving never writes a code that no longer exists.
+  const [baseModule, setBaseModule] = useState(doc.module);
+  if (doc.module !== baseModule) {
+    setBaseModule(doc.module);
+    if (module === baseModule) setModule(doc.module);
+  }
 
   const modules = useMemo(() => {
     const list = activeModules(state);
@@ -55,9 +75,9 @@ function DetailsBody({ doc, state }: { doc: Doc; state: AppState }) {
   const isoDate = parseDisplayDate(dateText);
   const errors = {
     title: title.trim() ? null : 'Give the document a title',
-    module: module ? null : 'Pick a module',
+    module: canFileIn(state, module, doc.module) ? null : 'Pick a module',
     date: isoDate ? null : 'Use the format dd/mm/yyyy',
-    fileName: fileName.trim() ? null : 'The file needs a name',
+    fileName: cleanFileName(fileName) ? null : 'The file needs a name',
   };
   const hasErrors = Object.values(errors).some(Boolean);
   const err = (k: keyof typeof errors) => (showErrors ? errors[k] : null);
@@ -74,13 +94,14 @@ function DetailsBody({ doc, state }: { doc: Doc; state: AppState }) {
 
   const save = (e?: FormEvent) => {
     e?.preventDefault();
-    if (hasErrors || !isoDate || !module) {
+    // Checked against the store as it is now, not as this form last rendered it.
+    if (hasErrors || !isoDate || !canFileIn(getState(), module, doc.module)) {
       setShowErrors(true);
-      const first = (['title', 'module', 'date', 'fileName'] as const).find((k) => errors[k]);
+      const first = (['title', 'module', 'date', 'fileName'] as const).find((k) => errors[k]) ?? 'module';
       document.getElementById(first === 'module' ? MODULE_FIELD_ID : `details-${first}`)?.focus();
       return;
     }
-    let name = fileName.trim();
+    let name = cleanFileName(fileName);
     const ext = extOf(doc.fileName);
     if (ext && !name.toLowerCase().endsWith(ext.toLowerCase())) name += ext;
     actions.updateDoc(doc.id, { title: title.trim(), module, date: isoDate, fileName: name, confirmed: true, ...(module !== doc.module ? { reason: '' } : {}) });
@@ -93,15 +114,15 @@ function DetailsBody({ doc, state }: { doc: Doc; state: AppState }) {
     else navigate(`/doc/${doc.id}`, { replace: true });
   };
 
-  const moveToModule = () => {
-    const sel = document.getElementById(MODULE_FIELD_ID) as (HTMLSelectElement & { showPicker?: () => void }) | null;
-    if (!sel) return;
-    sel.focus();
-    try {
-      sel.showPicker?.();
-    } catch {
-      // showPicker needs a user gesture / is unsupported: focus is enough, arrow keys change the module.
-    }
+  // "Move to module" moves the document right away (the rest of the form stays as typed).
+  const moveTargets = activeModules(state).filter((m) => m.code !== doc.module);
+  const moveTo = (code: string) => {
+    if (!canFileIn(getState(), code, doc.module)) return;
+    actions.updateDoc(doc.id, { module: code, confirmed: true, reason: '' });
+    const updated = docById(getState(), doc.id);
+    if (updated) void writeToLibrary(updated);
+    setModule(code);
+    showToast({ text: `Moved to ${code}` }, 4000);
   };
 
   const deleteDoc = () => {
@@ -187,7 +208,12 @@ function DetailsBody({ doc, state }: { doc: Doc; state: AppState }) {
               />
             )}
           </Field>
-          <Field label="File name" id="details-fileName" error={err('fileName')}>
+          <Field
+            label="File name"
+            id="details-fileName"
+            error={err('fileName')}
+            hint={nameCleaned || /[\\/:*?"<>|]/.test(fileName) ? 'A file name can\'t contain \\ / : * ? " < > |, so they become -' : undefined}
+          >
             {(fid, describedBy) => (
               <Input
                 id={fid}
@@ -195,11 +221,15 @@ function DetailsBody({ doc, state }: { doc: Doc; state: AppState }) {
                 spellCheck={false}
                 invalid={!!err('fileName')}
                 aria-describedby={describedBy}
-                onChange={(e) => setFileName(e.target.value)}
+                onChange={(e) => {
+                  setFileName(e.target.value);
+                  setNameCleaned(false);
+                }}
                 onBlur={() => {
                   const ext = extOf(doc.fileName);
-                  const v = fileName.trim();
-                  if (v && ext && !v.toLowerCase().endsWith(ext.toLowerCase())) setFileName(v + ext);
+                  const v = cleanFileName(fileName);
+                  if (v !== fileName.trim()) setNameCleaned(true);
+                  setFileName(v && ext && !v.toLowerCase().endsWith(ext.toLowerCase()) ? v + ext : v);
                 }}
               />
             )}
@@ -213,9 +243,15 @@ function DetailsBody({ doc, state }: { doc: Doc; state: AppState }) {
             <Button type="submit" variant="primary">
               Save changes
             </Button>
-            <Button variant="secondary" onClick={moveToModule}>
-              Move to module
-            </Button>
+            {moveTargets.length > 0 && (
+              <DocMenu
+                trigger="Move to module"
+                triggerClass="btn btn--secondary"
+                menuLabel="Move to module"
+                items={moveTargets.map((m) => ({ value: m.code, label: `${m.code} · ${m.name}`, color: m.color }))}
+                onSelect={moveTo}
+              />
+            )}
             <Button variant="danger" className="details__delete" onClick={() => setConfirmDelete(true)}>
               Delete document
             </Button>

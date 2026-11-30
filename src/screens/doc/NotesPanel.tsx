@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Button } from '../../components/Button';
 import { ModuleChip } from '../../components/ModuleChip';
 import { Owl } from '../../components/Owl/Owl';
@@ -8,25 +8,59 @@ import { writeNotesToLibrary } from '../../lib/library';
 import { actions } from '../../state/store';
 import type { Doc, Note } from '../../state/types';
 import { showToast } from '../../state/ui';
+import { readDraft, writeDraft } from './drafts';
 import { downloadText, notesMarkdown, sortedNotes } from './notes';
 import { DocMenu } from './shared';
 import { Icon } from '../../components/Icon';
 
 type Scope = 'page' | 'all';
 
+const optionsId = (noteId: string) => `note-options-${noteId}`;
+
 /** Notes Panel from 2.11 Document Notes (44:2380) and its empty state 2.11e (46:2411). Styles: DocumentViewer.css. */
-export function NotesPanel({ doc, page, pins, onGoToPage }: { doc: Doc; page: number; pins: Map<string, number>; onGoToPage: (p: number) => void }) {
+export function NotesPanel({
+  doc,
+  page,
+  pins,
+  showPins,
+  onGoToPage,
+}: {
+  doc: Doc;
+  page: number;
+  pins: Map<string, number>;
+  /** Numbered pins only where the page draws the matching markers (demo pages). */
+  showPins: boolean;
+  onGoToPage: (p: number) => void;
+}) {
   const [scope, setScope] = useState<Scope>('all');
-  const [draft, setDraft] = useState('');
-  const [quote, setQuote] = useState<string | null>(null);
-  const [quoteEditing, setQuoteEditing] = useState(false);
-  const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
+  // Unsaved text is kept per document (drafts.ts), so hiding the panel or leaving the viewer keeps it.
+  const [saved] = useState(() => readDraft(doc.id));
+  const [draft, setDraft] = useState(saved.text);
+  const [quote, setQuote] = useState<string | null>(saved.quote);
+  const [quotePage, setQuotePage] = useState<number | null>(saved.quotePage);
+  const [quoteEditing, setQuoteEditing] = useState(saved.quoteEditing);
+  const [editing, setEditing] = useState(saved.editing && doc.notes.some((n) => n.id === saved.editing?.id) ? saved.editing : null);
   const selectionRef = useRef('');
   const draftRef = useRef<HTMLTextAreaElement>(null);
   const draftId = useId();
 
+  useEffect(() => {
+    writeDraft(doc.id, { text: draft, quote, quotePage, quoteEditing, editing });
+  }, [doc.id, draft, quote, quotePage, quoteEditing, editing]);
+
+  // A note being edited that was deleted meanwhile (another tab) has nothing left to edit.
+  if (editing && !doc.notes.some((n) => n.id === editing.id)) setEditing(null);
+
   const all = sortedNotes(doc);
   const list = scope === 'all' ? all : all.filter((n) => n.page === page);
+  // A linked passage belongs to the page it was picked on, even after paging on.
+  const notePage = quote !== null && quotePage ? quotePage : page;
+
+  const clearQuote = () => {
+    setQuote(null);
+    setQuotePage(null);
+    setQuoteEditing(false);
+  };
 
   const add = () => {
     const text = draft.trim();
@@ -36,10 +70,9 @@ export function NotesPanel({ doc, page, pins, onGoToPage }: { doc: Doc; page: nu
       return;
     }
     const q = quote?.trim();
-    actions.addNote(doc.id, { page, quote: q || undefined, text });
+    actions.addNote(doc.id, { page: q ? notePage : page, quote: q || undefined, text });
     setDraft('');
-    setQuote(null);
-    setQuoteEditing(false);
+    clearQuote();
     draftRef.current?.focus();
   };
 
@@ -48,11 +81,19 @@ export function NotesPanel({ doc, page, pins, onGoToPage }: { doc: Doc; page: nu
     selectionRef.current = '';
     if (picked) {
       setQuote(picked.slice(0, 240));
+      setQuotePage(page);
       setQuoteEditing(false);
     } else {
+      if (quote === null) setQuotePage(page);
       setQuote((q) => q ?? '');
       setQuoteEditing(true);
     }
+  };
+
+  /** Leaves note editing and puts focus back on that note's "..." button (not on the page body). */
+  const stopEditing = (noteId: string) => {
+    document.getElementById(optionsId(noteId))?.focus();
+    setEditing(null);
   };
 
   const exportMd = () => {
@@ -67,7 +108,7 @@ export function NotesPanel({ doc, page, pins, onGoToPage }: { doc: Doc; page: nu
   const saveEdit = () => {
     if (!editing || !editing.text.trim()) return;
     actions.updateNote(doc.id, editing.id, editing.text.trim());
-    setEditing(null);
+    stopEditing(editing.id);
   };
 
   const onNoteMenu = (n: Note, action: string) => {
@@ -106,7 +147,7 @@ export function NotesPanel({ doc, page, pins, onGoToPage }: { doc: Doc; page: nu
 
       <div className="viewer-notes__composer" onClick={(e) => e.target === e.currentTarget && draftRef.current?.focus()}>
         <label htmlFor={draftId} className="visually-hidden">
-          Note about page {page}
+          Note about page {notePage}
         </label>
         <textarea
           id={draftId}
@@ -143,8 +184,7 @@ export function NotesPanel({ doc, page, pins, onGoToPage }: { doc: Doc; page: nu
                     draftRef.current?.focus();
                   } else if (e.key === 'Escape') {
                     e.preventDefault();
-                    setQuote(null);
-                    setQuoteEditing(false);
+                    clearQuote();
                     draftRef.current?.focus();
                   }
                 }}
@@ -159,8 +199,7 @@ export function NotesPanel({ doc, page, pins, onGoToPage }: { doc: Doc; page: nu
               className="viewer-notes__quote-remove"
               aria-label="Remove linked highlight"
               onClick={() => {
-                setQuote(null);
-                setQuoteEditing(false);
+                clearQuote();
                 draftRef.current?.focus();
               }}
             >
@@ -169,7 +208,7 @@ export function NotesPanel({ doc, page, pins, onGoToPage }: { doc: Doc; page: nu
           </div>
         )}
         <div className="viewer-notes__composer-actions">
-          <ModuleChip label={`Page ${page}`} color="var(--color-text-muted)" />
+          <ModuleChip label={`Page ${notePage}`} color="var(--color-text-muted)" />
           <button
             type="button"
             className="viewer-notes__link"
@@ -192,7 +231,7 @@ export function NotesPanel({ doc, page, pins, onGoToPage }: { doc: Doc; page: nu
         <div className="viewer-notes__empty">
           <Owl mood="idle" size={96} />
           <p className="viewer-notes__empty-title">No notes on this file yet</p>
-          <p className="viewer-notes__empty-text">Highlight a passage or write a note above to keep it next to the file</p>
+          <p className="viewer-notes__empty-text">Write a note above, or select a passage on the page to link it. Notes are saved with this document.</p>
         </div>
       ) : (
         <ul className="viewer-notes__list" aria-label={scope === 'all' ? 'Notes on all pages' : `Notes on page ${page}`}>
@@ -210,7 +249,7 @@ export function NotesPanel({ doc, page, pins, onGoToPage }: { doc: Doc; page: nu
             return (
               <li key={n.id} className="viewer-notes__note">
                 <div className="viewer-notes__meta">
-                  {pin !== undefined && (
+                  {showPins && pin !== undefined && (
                     <span className="viewer-notes__pin">
                       <span aria-hidden="true">{pin}</span>
                       <span className="visually-hidden">Highlight {pin}</span>
@@ -229,8 +268,9 @@ export function NotesPanel({ doc, page, pins, onGoToPage }: { doc: Doc; page: nu
                     align="end"
                     trigger="..."
                     triggerClass="viewer-notes__more"
-                    triggerLabel="Note options"
-                    menuLabel="Note options"
+                    triggerId={optionsId(n.id)}
+                    triggerLabel={noteOptionsLabel(n)}
+                    menuLabel={noteOptionsLabel(n)}
                     items={[
                       { value: 'edit', label: 'Edit' },
                       { value: 'delete', label: 'Delete', danger: true },
@@ -258,12 +298,12 @@ export function NotesPanel({ doc, page, pins, onGoToPage }: { doc: Doc; page: nu
                           saveEdit();
                         } else if (e.key === 'Escape') {
                           e.preventDefault();
-                          setEditing(null);
+                          stopEditing(n.id);
                         }
                       }}
                     />
                     <div className="viewer-notes__edit-actions">
-                      <Button size="sm" variant="ghost" onClick={() => setEditing(null)}>
+                      <Button size="sm" variant="ghost" onClick={() => stopEditing(n.id)}>
                         Cancel
                       </Button>
                       <Button size="sm" variant="primary" disabled={!editing.text.trim()} onClick={saveEdit}>
@@ -289,4 +329,11 @@ export function NotesPanel({ doc, page, pins, onGoToPage }: { doc: Doc; page: nu
       </div>
     </aside>
   );
+}
+
+/** "Options for note on page 2: Ask about the …", so each note's "..." button has its own name. */
+function noteOptionsLabel(n: Note): string {
+  const text = n.text.replace(/\s+/g, ' ').trim();
+  const snippet = text.length > 40 ? `${text.slice(0, 40).trimEnd()}…` : text;
+  return `Options for note on ${n.page ? `page ${n.page}` : 'the whole document'}: ${snippet}`;
 }

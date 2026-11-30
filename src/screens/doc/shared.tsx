@@ -75,6 +75,7 @@ export type MenuItem = {
 export function DocMenu({
   trigger,
   triggerClass,
+  triggerId,
   triggerLabel,
   menuLabel,
   items,
@@ -84,6 +85,8 @@ export function DocMenu({
 }: {
   trigger: ReactNode;
   triggerClass: string;
+  /** id of the trigger button, so a screen can move focus back to it. */
+  triggerId?: string;
   triggerLabel?: string;
   menuLabel: string;
   items: MenuItem[];
@@ -165,6 +168,7 @@ export function DocMenu({
     <div className={`docmenu docmenu--${align}`} ref={root}>
       <button
         ref={button}
+        id={triggerId}
         type="button"
         className={triggerClass}
         aria-label={triggerLabel}

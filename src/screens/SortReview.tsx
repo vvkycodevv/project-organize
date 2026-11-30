@@ -74,7 +74,11 @@ export function SortReview() {
 
   if (!suggested.length && !unsorted.length) return <AllClear />;
 
-  const draftOf = (doc: Doc) => drafts[doc.id] ?? initialDraft(doc);
+  const draftOf = (doc: Doc) => {
+    const d = drafts[doc.id] ?? initialDraft(doc);
+    // A module renamed or removed since it was picked (maybe in another tab) can't be filed to: pick again.
+    return d.module && !state.modules.some((m) => m.code === d.module) ? { ...d, module: null } : d;
+  };
   const patch = (doc: Doc, p: Partial<Draft>) => setDrafts((d) => ({ ...d, [doc.id]: { ...(d[doc.id] ?? initialDraft(doc)), ...p } }));
   const touch = (id: string) => setTouched((t) => (t[id] ? t : { ...t, [id]: true }));
 
