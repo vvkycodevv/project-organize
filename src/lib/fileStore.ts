@@ -67,6 +67,13 @@ export async function deleteDocData(id: string): Promise<void> {
   await tx('texts', 'readwrite', (s) => s.delete(id));
 }
 
+/** Every id with a stored file or page texts. */
+export async function storedIds(): Promise<string[]> {
+  const files = await tx<IDBValidKey[]>('files', 'readonly', (s) => s.getAllKeys());
+  const texts = await tx<IDBValidKey[]>('texts', 'readonly', (s) => s.getAllKeys());
+  return [...new Set([...files, ...texts].map(String))];
+}
+
 export async function putMeta(key: string, value: unknown): Promise<void> {
   await tx('meta', 'readwrite', (s) => s.put(value, key));
 }

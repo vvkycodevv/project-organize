@@ -10,7 +10,7 @@ import { writeToLibrary } from '../lib/library';
 import { kindLabel, plainMarkdownLine } from '../lib/sorter';
 import { useSorting, type SortJob } from '../state/sorting';
 import { actions, findModule, moduleColor, suggestedDocs, unsortedDocs, useAppState, DEFAULT_SETTINGS } from '../state/store';
-import { showToast, useCornerOwl } from '../state/ui';
+import { owlNotSure, showToast, useCornerOwl } from '../state/ui';
 import type { AppState, Doc, Module, ModuleGuess } from '../state/types';
 import './SortReview.css';
 
@@ -116,10 +116,7 @@ export function SortReview() {
     document.getElementById(id)?.focus();
   });
 
-  useCornerOwl(
-    unsorted.length ? 'confused' : 'idle',
-    unsorted.length ? 'Not sure where this one goes.\nHelp me out?' : 'Drop files on me',
-  );
+  useCornerOwl(unsorted.length ? 'confused' : 'idle', unsorted.length ? owlNotSure(unsorted.length) : 'Drop files on me');
 
   if (!suggested.length && !unsorted.length) return <AllClear focusHeading={filedHere} />;
 
@@ -401,7 +398,7 @@ function ReviewRow({ doc, draft, modules, selected, previewed, unsorted, suggest
           modules={modules}
           value={draft.module}
           onChange={(code) => onPatch({ module: code })}
-          placeholder="Select module"
+          placeholder="Pick a module"
           aria-label={`Module for ${doc.fileName}`}
         />
         {offer && (
@@ -522,8 +519,12 @@ function FilePreview({
 }) {
   const guesses = activeGuesses(state, doc);
   const top = guesses[0];
-  // A suggested file already in the owl's module is confirmed, not "put in" the module it is in.
-  const confirm = !!doc.module && (!top || draftModule === top.code);
+  // The module the student picked in the row wins: the file is saved as "Where they'll be filed" shows it,
+  // like the row's own button (the row also stops offering "Put in" then). A suggested file already in
+  // the owl's module is confirmed, not "put in" the module it is in.
+  const own = !!draftModule && draftModule !== top?.code;
+  const confirm = own || (!!doc.module && (!top || draftModule === top.code));
+  const confirmLabel = doc.module ? 'Confirm' : 'Save';
   const firstText = doc.kind === 'MD' && doc.firstText ? plainMarkdownLine(doc.firstText) : doc.firstText;
   return (
     <aside className="sort-review__preview" aria-label={`Preview of ${doc.fileName}`}>
@@ -568,8 +569,8 @@ function FilePreview({
       )}
       <div className="sort-review__preview-actions">
         {confirm ? (
-          <Button variant="primary" onClick={onConfirm} aria-label={`Confirm ${doc.fileName}`}>
-            Confirm
+          <Button variant="primary" onClick={onConfirm} aria-label={`${confirmLabel} ${doc.fileName}`}>
+            {confirmLabel}
           </Button>
         ) : (
           top && (

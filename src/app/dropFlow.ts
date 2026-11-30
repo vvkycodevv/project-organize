@@ -5,11 +5,12 @@
  * 3 Sorted: owl shrinks back to its corner, toast says where files went,
  *   new files are highlighted; unsortable files link to Sort Review.
  */
-import { isCurrent, libraryToken, sortFiles, type BatchResult, type LibraryToken } from '../state/sorting';
-import { getUi, overrideOwl, setUi, showToast } from '../state/ui';
+import { isCurrent, libraryToken, sortFiles, type BatchResult, type LibraryToken, type SortJob } from '../state/sorting';
+import { getUi, overrideOwl, owlNotSure, setUi, showToast, type Toast } from '../state/ui';
 import { getState } from '../state/store';
+import type { Doc } from '../state/types';
 import { kindFromName } from '../lib/extract';
-import { plural } from '../lib/dates';
+import { plural, semesterWeek } from '../lib/dates';
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -22,7 +23,34 @@ export function getPageDropHandler() {
   return pageHandler;
 }
 
-export function summarise(r: BatchResult): { text: string; actionLabel: string; actionTo: string } {
+/** Why files were skipped: none could be stored for lack of room, none could be stored at all, or some could not be read. */
+function skipCause(errors: SortJob[]): 'room' | 'store' | 'read' {
+  if (errors.length && errors.every((j) => j.storage === 'full')) return 'room';
+  return errors.length && errors.every((j) => j.storage) ? 'store' : 'read';
+}
+
+/**
+ * The semester week holding most of the files just filed (ties go to the latest), so "View" opens the
+ * Timeline on them. Null when none of them falls inside the semester.
+ */
+function weekOfMost(docs: Doc[]): number | null {
+  const { semesterStart, semesterWeeks } = getState().settings;
+  if (!semesterStart) return null;
+  const weeks = semesterWeeks || 14;
+  const count = new Map<number, number>();
+  for (const d of docs) {
+    const w = semesterWeek(d.date, semesterStart);
+    if (w >= 1 && w <= weeks) count.set(w, (count.get(w) ?? 0) + 1);
+  }
+  let best: number | null = null;
+  for (const [w, n] of count) {
+    const top = best === null ? 0 : count.get(best)!;
+    if (n > top || (n === top && w > best!)) best = w;
+  }
+  return best;
+}
+
+export function summarise(r: BatchResult): Required<Pick<Toast, 'text' | 'actionLabel' | 'actionTo'>> & Pick<Toast, 'actionState'> {
   const toFolder = getState().settings.unplaceable === 'folder';
   const counts = new Map<string, number>();
   for (const d of r.sorted) counts.set(d.module!, (counts.get(d.module!) ?? 0) + 1);
@@ -36,22 +64,30 @@ export function summarise(r: BatchResult): { text: string; actionLabel: string; 
     parts.push(toFolder ? `${r.review.length} went to Unsorted` : `${r.review.length} ${r.review.length === 1 ? 'needs' : 'need'} a module`);
   }
   if (r.errors.length) {
-    parts.push(r.errors.length === 1 ? `${r.errors[0].fileName} skipped` : `${plural(r.errors.length, 'file')} skipped`);
+    const what = r.errors.length === 1 ? r.errors[0].fileName : plural(r.errors.length, 'file');
+    const cause = skipCause(r.errors);
+    // Files the browser had no room for were read fine: say so, instead of blaming the files.
+    parts.push(cause === 'room' ? `${what} not stored · browser storage is full` : cause === 'store' ? `${what} not stored` : `${what} skipped`);
   }
+  const back = r.restored ?? [];
+  if (back.length) parts.push(back.length === 1 ? `${back[0].fileName} brought back` : `${plural(back.length, 'file')} brought back`);
   const dupes = r.duplicates ?? [];
   if (dupes.length) {
-    parts.push(dupes.length === 1 ? `${dupes[0].fileName} is already in ${dupes[0].module ?? 'Sort Review'}` : `${dupes.length} already in your library`);
+    const where = dupes[0].module ?? (toFolder ? 'Unsorted' : 'Sort Review');
+    parts.push(dupes.length === 1 ? `${dupes[0].fileName} is already in ${where}` : `${dupes.length} already in your library`);
   }
   if (!parts.length) parts.push('Nothing to sort');
   const text = parts.join(' · ');
-  // Only one file, and it was already there: open the document it matches.
-  if (dupes.length === 1 && !r.docs.length && !r.errors.length && dupes[0].docId) return { text, actionLabel: 'Open', actionTo: `/doc/${dupes[0].docId}` };
+  // Only one file, and it was already there (or was brought back): open the document it matches.
+  const known = [...back, ...dupes];
+  if (known.length === 1 && !r.docs.length && !r.errors.length && known[0].docId) return { text, actionLabel: 'Open', actionTo: `/doc/${known[0].docId}` };
   // Review when something waits for a module; the Drop page whenever a file was skipped (it says
-  // why); the Unsorted list (Sort Review) when files only went there; else the timeline.
+  // why); the Unsorted list (Sort Review) when files only went there; else the timeline, on their week.
   if (r.review.length && !toFolder) return { text, actionLabel: 'Review', actionTo: '/review' };
   if (r.errors.length) return { text, actionLabel: 'Details', actionTo: '/drop' };
-  if (r.review.length && !r.sorted.length) return { text, actionLabel: 'Show', actionTo: '/review' };
-  return { text, actionLabel: 'View', actionTo: '/timeline' };
+  if (r.review.length && !r.sorted.length) return { text, actionLabel: 'Review', actionTo: '/review' };
+  const week = weekOfMost(r.sorted);
+  return { text, actionLabel: 'View', actionTo: '/timeline', ...(week ? { actionState: { week } } : {}) };
 }
 
 let busy = false;
@@ -108,15 +144,29 @@ export async function eatFiles(files: File[]) {
   const waiting = toFolder ? 0 : result.review.length;
   const parked = toFolder ? result.review.length : 0;
   const skipped = result.errors.length;
+  const cause = skipCause(result.errors);
   const filed = result.sorted.length;
   const had = result.duplicates.length;
-  // The owl says what really happened: it never claims "All sorted" when a file was skipped.
-  if (waiting && !filed) overrideOwl('confused', waiting === 1 ? 'Not sure where this one goes.\nHelp me out?' : 'Not sure where these go.\nHelp me out?');
+  const back = result.restored.length;
+  const done = filed + parked + back;
+  // The owl says what really happened: it never claims "All sorted" when a file was skipped,
+  // and it does not blame the files when the browser had no room to keep them.
+  const lostAll =
+    cause === 'room'
+      ? `There's no room left to keep ${skipped === 1 ? 'that one' : 'those'}`
+      : cause === 'store'
+        ? `Hmm, I couldn't keep ${skipped === 1 ? 'that one' : `those ${skipped} files`}`
+        : skipped === 1
+          ? "Hmm, I can't read that one"
+          : `Hmm, I couldn't read those ${skipped} files`;
+  const lostSome = cause === 'room' ? `I had no room for ${skipped}` : cause === 'store' ? `I couldn't keep ${skipped}` : `I couldn't read ${skipped}`;
+  if (waiting && !filed) overrideOwl('confused', owlNotSure(waiting));
   else if (waiting) overrideOwl('sorted', `Yum. ${plural(waiting, 'file')} still need${waiting === 1 ? 's' : ''} you.`);
-  else if (skipped && !filed && !parked) overrideOwl('confused', skipped === 1 ? "Hmm, I can't read that one" : `Hmm, I couldn't read those ${skipped} files`);
-  else if (skipped) overrideOwl('sorted', `Filed ${filed + parked}. I couldn't read ${skipped}.`);
+  else if (skipped && !done) overrideOwl('confused', lostAll);
+  else if (skipped) overrideOwl('sorted', `Filed ${done}. ${lostSome}.`);
+  else if (back && !filed && !parked) overrideOwl('sorted', back === 1 ? 'I put it back where it belongs' : 'I put them back where they belong');
   else if (had && !filed && !parked) overrideOwl('idle', had === 1 ? 'I already have that one' : 'I already have those');
-  else if (had) overrideOwl('sorted', `Filed ${filed + parked}. I already had ${had}.`);
+  else if (had) overrideOwl('sorted', `Filed ${done}. I already had ${had}.`);
   else if (parked && !filed) overrideOwl('sorted', `Filed ${parked === 1 ? 'it' : 'them'} in Unsorted for now`);
   else if (parked) overrideOwl('sorted', `Yum. ${parked} went to Unsorted.`);
   else overrideOwl('sorted', 'Yum. All sorted.');
@@ -131,6 +181,7 @@ function merge(a: BatchResult, b: BatchResult): BatchResult {
     review: [...a.review, ...b.review],
     errors: [...a.errors, ...b.errors],
     duplicates: [...a.duplicates, ...b.duplicates],
+    restored: [...a.restored, ...b.restored],
   };
 }
 

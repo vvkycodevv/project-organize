@@ -20,7 +20,8 @@ export interface ModuleGuess {
   score: number; // 0..1
 }
 
-export type DateSource = 'explicit' | 'week' | 'file' | 'drop';
+/** 'week': a semester week or lecture number ("W09", "L9"); 'calendarWeek': an ISO calendar week ("KW45"). */
+export type DateSource = 'explicit' | 'week' | 'calendarWeek' | 'file' | 'drop';
 
 export interface Doc {
   id: string;

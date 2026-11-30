@@ -16,7 +16,7 @@ type Props = Omit<SelectHTMLAttributes<HTMLSelectElement>, 'value' | 'onChange'>
  * Native select (keyboard and screen-reader friendly) dressed as the Figma
  * module picker: colour dot + code, chevron on the right.
  */
-export function ModuleSelect({ modules, value, onChange, look = 'chip', placeholder = 'Select module', className, ...rest }: Props) {
+export function ModuleSelect({ modules, value, onChange, look = 'chip', placeholder = 'Pick a module', className, ...rest }: Props) {
   const current = modules.find((m) => m.code === value);
   return (
     <div className={`mselect mselect--${look}${current ? '' : ' mselect--empty'}${className ? ` ${className}` : ''}`}>

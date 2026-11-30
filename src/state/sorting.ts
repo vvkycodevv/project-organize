@@ -4,23 +4,34 @@
  * Not persisted: once filed, documents live in the main store.
  */
 import { useSyncExternalStore } from 'react';
-import type { Doc, FileKind } from './types';
-import { actions, getState, today, uid } from './store';
-import { extract, extractRemainingPdfText, kindFromName, UnsupportedFileError, type Extracted } from '../lib/extract';
+import type { AppState, Doc, FileKind } from './types';
+import { actions, docById, getState, today, uid } from './store';
+import { extract, extractRemainingPdfText, kindFromName, UnsupportedFileError } from '../lib/extract';
 import { decide, type SortContext } from '../lib/sorter';
-import { deleteDocData, putFile, putTexts, requestPersistentStorage } from '../lib/fileStore';
+import { deleteDocData, getFile, getTexts, putFile, putTexts, requestPersistentStorage, storedIds } from '../lib/fileStore';
 import { writeToLibrary } from '../lib/library';
-import { addDays, fmtDate, plural, semesterWeek } from '../lib/dates';
+import { fmtDate, plural } from '../lib/dates';
+import { forgetPreview } from '../components/DocPreview';
 import { ACCEPTED_LABEL } from '../config';
 
-/** The file was read but the browser refused to store it (full disk, storage blocked). */
-class StorageError extends Error {}
+/** The file was read but the browser refused to store it: no room left ('full'), or storage blocked. */
+class StorageError extends Error {
+  readonly full: boolean;
+  constructor(cause: unknown) {
+    const full = cause instanceof DOMException && cause.name === 'QuotaExceededError';
+    super(full ? 'Not enough space in the browser to store this file' : "Couldn't store this file in the browser");
+    this.full = full;
+  }
+}
 
 /** The library was replaced (sign-out, a new sign-in) while the file was being sorted. */
 class CancelledError extends Error {}
 
-/** 'duplicate': the same file is already in the library, so it was not added again. */
-export type JobStatus = 'reading' | 'sorted' | 'review' | 'duplicate' | 'error';
+/**
+ * 'duplicate': the same file is already in the library, so it was not added again.
+ * 'restored': the same file is in the library but its stored bytes were gone (cleared browser storage): the drop brought them back.
+ */
+export type JobStatus = 'reading' | 'sorted' | 'review' | 'duplicate' | 'restored' | 'error';
 
 export interface SortJob {
   id: string;
@@ -29,18 +40,24 @@ export interface SortJob {
   kind: FileKind | null;
   progress: number; // 0..1, drives the bar
   status: JobStatus;
+  /** The library the file was dropped into. A row from a library replaced since is not listed or carried on. */
+  token: LibraryToken;
   docId?: string;
   module?: string | null;
   date?: string;
   message?: string;
+  /** An 'error' row that was read fine but could not be kept: the browser had no room ('full') or refused ('blocked'). */
+  storage?: 'full' | 'blocked';
 }
 
 interface SortingState {
   jobs: SortJob[];
   batch: number;
+  /** Bumped by resetSorting(): sign-out and sign-in stop the work started before them and empty the list. */
+  generation: number;
 }
 
-let s: SortingState = { jobs: [], batch: 0 };
+let s: SortingState = { jobs: [], batch: 0, generation: 0 };
 const listeners = new Set<() => void>();
 const emit = () => listeners.forEach((l) => l());
 const set = (fn: (st: SortingState) => SortingState) => {
@@ -61,9 +78,6 @@ export function useSorting(): SortingState {
   );
 }
 
-/** Bumped by resetSorting(): sign-out and sign-in stop the work started before them. */
-let generation = 0;
-
 /** Which library some work belongs to. Taken when the work starts, checked after every wait. */
 export interface LibraryToken {
   generation: number;
@@ -73,19 +87,18 @@ export interface LibraryToken {
 
 export function libraryToken(): LibraryToken {
   const st = getState();
-  return { generation, libraryId: st.libraryId, signedIn: !!st.account };
+  return { generation: s.generation, libraryId: st.libraryId, signedIn: !!st.account };
 }
 
 /** False once the library the work started in was replaced, or its student signed out (here or in another tab). */
 export function isCurrent(t: LibraryToken): boolean {
   const st = getState();
-  return t.generation === generation && t.libraryId === st.libraryId && (!t.signedIn || !!st.account);
+  return t.generation === s.generation && t.libraryId === st.libraryId && (!t.signedIn || !!st.account);
 }
 
 /** Forget the Drop page list and stop sorting files for the previous library (new library or sign-out). */
 export function resetSorting() {
-  generation++;
-  set((st) => ({ ...st, jobs: [] }));
+  set((st) => ({ ...st, jobs: [], generation: st.generation + 1 }));
 }
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -114,6 +127,8 @@ export interface BatchResult {
   errors: SortJob[];
   /** Files already in the library (each job's docId is the document it matches). */
   duplicates: SortJob[];
+  /** Files already in the library whose stored bytes were missing: stored again for that document. */
+  restored: SortJob[];
   /** The library was replaced while sorting: nothing was added, and nothing should be reported. */
   cancelled?: boolean;
 }
@@ -138,43 +153,100 @@ function sameFile(d: Pick<Doc, 'fileName' | 'size' | 'hash'>, file: File, hash: 
 /** Files being sorted right now, so the same file twice in one drop (or in two quick drops) is added once. */
 const inFlight: { file: File; hash: string | null; done: Promise<Doc | null> }[] = [];
 
+/**
+ * Where a document without a module is, in the words the rest of the app uses for the current
+ * Settings > "Files I can't place": the Unsorted folder, or Sort Review.
+ */
+export function unplacedIn(state: AppState): 'Unsorted' | 'Sort Review' {
+  return state.settings.unplaceable === 'folder' ? 'Unsorted' : 'Sort Review';
+}
+
 /** Where an existing document is, for "Already in …" on the Drop page. */
 function whereIs(d: Doc): string {
-  return d.module ? `Already in ${d.module} > ${fmtDate(d.date)}` : 'Already waiting in Sort Review';
+  if (d.module) return `Already in ${d.module} > ${fmtDate(d.date)}`;
+  return unplacedIn(getState()) === 'Unsorted' ? 'Already in Unsorted' : 'Already waiting in Sort Review';
 }
 
 /**
- * The semester week the sorter took the date from ("W09", "L9" in the name), if it did.
- * Sorting the same file against a semester far in the past moves only a week-based date.
+ * What a listed file is now. Read from the library, not from the drop: a file may have been filed in
+ * Sort Review, moved or deleted since. 'waiting' needs a module; 'unsorted' sits in the Unsorted folder.
  */
-function dateWeekOf(file: File, ex: Extracted, ctx: SortContext, date: string): number | undefined {
-  const { semesterStart, dateFrom } = ctx.settings;
-  if (!semesterStart || dateFrom === 'file') return undefined;
-  const probe = decide(file, ex, { ...ctx, settings: { ...ctx.settings, semesterStart: addDays(semesterStart, -7 * 1000) } });
-  return probe.date === date ? undefined : semesterWeek(date, semesterStart);
+export type JobNow = 'reading' | 'filed' | 'waiting' | 'unsorted' | 'duplicate' | 'restored' | 'deleted' | 'error';
+
+export function jobNow(job: SortJob, state: AppState): JobNow {
+  if (job.status === 'reading' || job.status === 'error') return job.status;
+  const doc = docById(state, job.docId);
+  if (!doc) return 'deleted';
+  if (job.status === 'duplicate' || job.status === 'restored') return job.status;
+  if (doc.module) return 'filed';
+  return unplacedIn(state) === 'Unsorted' ? 'unsorted' : 'waiting';
 }
 
-/** The Drop page heading once nothing is being read: what happened to the listed files. */
-export function listSummary(jobs: SortJob[]): string {
-  const count = (fn: (j: SortJob) => boolean) => jobs.filter(fn).length;
-  const filed = count((j) => j.status === 'sorted' || (j.status === 'review' && j.message === FILED_IN_UNSORTED));
-  const waiting = count((j) => j.status === 'review' && j.message !== FILED_IN_UNSORTED);
-  const dupes = count((j) => j.status === 'duplicate');
-  const skipped = count((j) => j.status === 'error');
+/** The Drop page heading once nothing is being read: where the listed files are now. */
+export function listSummary(jobs: SortJob[], state: AppState): string {
+  const now = jobs.map((j) => jobNow(j, state));
+  const count = (k: JobNow) => now.filter((n) => n === k).length;
   const parts: string[] = [];
   // The first part names the unit ("3 documents sorted"), the rest only count ("1 skipped").
   const add = (n: number, many: string, one = many) => {
     if (!n) return;
     parts.push(parts.length ? `${n} ${n === 1 ? one : many}` : `${plural(n, 'document')} ${n === 1 ? one : many}`);
   };
-  add(filed, 'sorted');
-  add(waiting, 'need a module', 'needs a module');
-  add(dupes, 'already in your library');
-  add(skipped, 'skipped');
+  add(count('filed'), 'sorted');
+  add(count('waiting'), 'need a module', 'needs a module');
+  add(count('unsorted'), 'in Unsorted');
+  add(count('restored'), 'brought back');
+  add(count('duplicate'), 'already in your library');
+  add(count('error'), 'skipped');
+  add(count('deleted'), 'deleted');
   return parts.join(' · ');
 }
 
 const FILED_IN_UNSORTED = 'Filed in Unsorted';
+
+/**
+ * Web Lock held (shared) by every tab from storing a dropped file's bytes until its document is in the
+ * library. The sweep below takes it exclusively, so it never mistakes those bytes for leftovers.
+ */
+const SORTING_LOCK = 'owlganize-sorting';
+
+function whileStoring<T>(fn: () => Promise<T>): Promise<T> {
+  const locks = typeof navigator !== 'undefined' ? navigator.locks : undefined;
+  return locks ? locks.request(SORTING_LOCK, { mode: 'shared' }, fn) : fn();
+}
+
+/** The documents saved by every tab, read straight from storage (a storage event may not have arrived yet). */
+function savedDocIds(): string[] {
+  try {
+    const saved = JSON.parse(localStorage.getItem('nameless:v1') ?? 'null') as { docs?: { id: string }[] } | null;
+    return saved?.docs?.map((d) => d.id) ?? [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Remove stored files and page texts no document uses. They are left behind when a tab is reloaded or
+ * closed between storing a dropped file and adding its document. Skipped while any tab is in that step.
+ */
+export async function sweepOrphanData(): Promise<number> {
+  const locks = typeof navigator !== 'undefined' ? navigator.locks : undefined;
+  if (!locks) return 0;
+  const removed = await locks.request(SORTING_LOCK, { mode: 'exclusive', ifAvailable: true }, async (lock) => {
+    if (!lock) return 0;
+    const ids = await storedIds();
+    // Read after listing: everything stored by then belongs to a saved document (documents are saved first,
+    // except while the lock is held), or is left over.
+    const used = new Set([...getState().docs.map((d) => d.id), ...savedDocIds()]);
+    const orphans = ids.filter((id) => !used.has(id));
+    for (const id of orphans) await deleteDocData(id);
+    return orphans.length;
+  });
+  return removed ?? 0;
+}
+
+// Once per page load, after the app has settled: clear what an earlier reload or closed tab left behind.
+if (typeof window !== 'undefined') window.setTimeout(() => void sweepOrphanData().catch(() => undefined), 4000);
 
 /**
  * Read, sort and store files. Resolves when every file is done.
@@ -194,9 +266,15 @@ export async function sortFiles(
     kind: kindFromName(f.name),
     progress: 0,
     status: 'reading',
+    token,
   }));
   // Files queued into the same meal join the list; a new meal keeps only the files still being read.
-  set((st) => ({ batch, jobs: [...(keepNew ? st.jobs : st.jobs.filter((j) => j.status === 'reading')), ...jobs] }));
+  // Rows of a library replaced since (here or in another tab) are never carried on: they will not finish.
+  set((st) => ({
+    ...st,
+    batch,
+    jobs: [...(keepNew ? st.jobs : st.jobs.filter((j) => j.status === 'reading')).filter((j) => isCurrent(j.token)), ...jobs],
+  }));
   // A new meal starts fresh highlights; files queued into the same meal keep the earlier ones.
   if (!keepNew) actions.clearNewFlags();
 
@@ -210,6 +288,12 @@ export async function sortFiles(
       };
       const stopCreep = creep(job.id, 0, 0.85, minMs);
       const started = performance.now();
+      /** Keep the row on "Reading the file…" for at least minMs, then make sure the library is still the same. */
+      const minTime = async () => {
+        const left = minMs - (performance.now() - started);
+        if (left > 0) await wait(left);
+        check();
+      };
       let release: (d?: Doc | null) => void = () => {};
       /** Set while the file's bytes are stored under this id and the document is not in the library yet. */
       let stored: string | undefined;
@@ -223,14 +307,8 @@ export async function sortFiles(
         const earlier = inFlight.find((f) => sameFile({ fileName: f.file.name, size: f.file.size, hash: f.hash ?? undefined }, file, hash));
         const twin = (earlier && (await earlier.done)) ?? getState().docs.find((x) => sameFile(x, file, hash));
         check();
-        if (twin && getState().docs.some((x) => x.id === twin.id)) {
-          const left = minMs - (performance.now() - started);
-          if (left > 0) await wait(left);
-          check();
-          stopCreep();
-          patchJob(job.id, { progress: 1, status: 'duplicate', docId: twin.id, module: twin.module, date: twin.date, message: whereIs(twin) });
-          return null;
-        }
+        const known = !!twin && getState().docs.some((x) => x.id === twin.id);
+        // Registered before the next wait, so the same file later in this drop waits for this one.
         let finish: (d: Doc | null) => void = () => {};
         const entry = { file, hash, done: new Promise<Doc | null>((r) => (finish = r)) };
         inFlight.push(entry);
@@ -239,6 +317,38 @@ export async function sortFiles(
           if (at >= 0) inFlight.splice(at, 1);
           finish(d);
         };
+        // Its bytes are gone (browser storage cleared or evicted): this drop brings them back.
+        const lost = known && twin.hasFile && (await getFile(twin.id).then((b) => !b, () => false));
+        check();
+        if (known && !lost) {
+          release(twin);
+          await minTime();
+          stopCreep();
+          patchJob(job.id, { progress: 1, status: 'duplicate', docId: twin.id, module: twin.module, date: twin.date, message: whereIs(twin) });
+          return null;
+        }
+        if (known && lost) {
+          // Search and the text pages read the stored texts: read the file again only when those are gone too.
+          const texts = await getTexts(twin.id).catch(() => undefined);
+          const ex = texts?.length ? null : await extract(file);
+          await minTime();
+          try {
+            await putFile(twin.id, file);
+            if (ex) await putTexts(twin.id, ex.pages);
+          } catch (e) {
+            throw new StorageError(e);
+          }
+          check();
+          // Previews cached "no file" for it: forget that, and give open pages a new copy of the document to redraw from.
+          forgetPreview(twin.id);
+          actions.updateDoc(twin.id, { hasFile: true });
+          const now = docById(getState(), twin.id) ?? twin;
+          release(now);
+          if (now.module || getState().settings.unplaceable === 'folder') void writeToLibrary(now);
+          stopCreep();
+          patchJob(job.id, { progress: 1, status: 'restored', docId: now.id, module: now.module, date: now.date });
+          return null;
+        }
         const ex = await extract(file);
         check();
         const st = getState();
@@ -246,21 +356,6 @@ export async function sortFiles(
         const d = decide(file, ex, ctx);
         const module = forceModule ?? d.module;
         const id = uid('d');
-        try {
-          stored = id;
-          await putFile(id, file);
-          await putTexts(id, ex.pages);
-        } catch (e) {
-          void deleteDocData(id).catch(() => undefined);
-          stored = undefined;
-          throw new StorageError(
-            e instanceof DOMException && e.name === 'QuotaExceededError'
-              ? 'Not enough space in the browser to store this file'
-              : "Couldn't store this file in the browser",
-          );
-        }
-        check();
-        const dateWeek = dateWeekOf(file, ex, ctx, d.date);
         const doc: Doc = {
           id,
           title: d.title,
@@ -276,18 +371,30 @@ export async function sortFiles(
           confirmed: !!forceModule,
           guesses: d.guesses,
           reason: forceModule ? `Dropped straight into ${forceModule}.` : d.reason,
-          ...(dateWeek ? { dateWeek } : {}),
+          ...(d.dateWeek ? { dateWeek: d.dateWeek } : {}),
           ...(hash ? { hash } : {}),
           firstText: d.firstText,
           hasFile: true,
           notes: [],
           isNew: !!module,
         };
-        const left = minMs - (performance.now() - started);
-        if (left > 0) await wait(left);
-        check();
-        stopCreep();
-        actions.addDocs([doc]);
+        await minTime();
+        // The bytes are stored right before the document is added, so a reload or a closed tab leaves next to
+        // nothing behind (and the sweep clears that). Other tabs wait with their sweep until the document is in.
+        await whileStoring(async () => {
+          try {
+            stored = id;
+            await putFile(id, file);
+            await putTexts(id, ex.pages);
+          } catch (e) {
+            void deleteDocData(id).catch(() => undefined);
+            stored = undefined;
+            throw new StorageError(e);
+          }
+          check();
+          stopCreep();
+          actions.addDocs([doc]);
+        });
         // Saving reads the latest stored library: another tab may have replaced it a moment ago.
         check();
         stored = undefined;
@@ -316,21 +423,23 @@ export async function sortFiles(
         stopCreep();
         release();
         if (err instanceof CancelledError) {
-          // Nothing of it may reach the next library: drop what was stored for it.
+          // Nothing of it may reach the next library: drop what was stored for it, and its row.
           if (stored) void deleteDocData(stored).catch(() => undefined);
+          set((st) => ({ ...st, jobs: st.jobs.filter((j) => j.id !== job.id) }));
           return null;
         }
         patchJob(job.id, {
           progress: 1,
           status: 'error',
           message: err instanceof UnsupportedFileError || err instanceof StorageError ? err.message : "Couldn't read this file",
+          ...(err instanceof StorageError ? { storage: err.full ? 'full' : 'blocked' } : {}),
         });
         return null;
       }
     }),
   );
 
-  if (!isCurrent(token)) return { batch, docs: [], sorted: [], review: [], errors: [], duplicates: [], cancelled: true };
+  if (!isCurrent(token)) return { batch, docs: [], sorted: [], review: [], errors: [], duplicates: [], restored: [], cancelled: true };
   const docs = results.filter((d): d is Doc => !!d);
   if (docs.length) requestPersistentStorage();
   return {
@@ -340,5 +449,6 @@ export async function sortFiles(
     review: docs.filter((d) => !d.module),
     errors: s.jobs.filter((j) => j.batch === batch && j.status === 'error'),
     duplicates: s.jobs.filter((j) => j.batch === batch && j.status === 'duplicate'),
+    restored: s.jobs.filter((j) => j.batch === batch && j.status === 'restored'),
   };
 }

@@ -207,10 +207,18 @@
     transform: none;
   }
 }
-/* Phones: the toast spans the width, so it sits above the corner owl instead of on it */
-@media (max-width: 600px) {
+/* Up to 900px the owl sits 16px from the corner, where the centred toast reaches it (phones: the toast
+   spans the width), so the toast sits above the owl instead of on it. */
+@media (max-width: 900px) {
   .corner-owl ~ .toast-region .toast {
     bottom: 140px;
+  }
+}
+/* Up to about 1300px the centred toast reaches the owl's bubble (after a drop both speak at once):
+   while the bubble shows, the toast sits above it. Below 641px tall the owl has no bubble. */
+@media (min-width: 901px) and (max-width: 1320px) and (min-height: 641px) {
+  .corner-owl:not(.corner-owl--away):has(.corner-owl__bubble) ~ .toast-region .toast {
+    bottom: 160px;
   }
 }
 

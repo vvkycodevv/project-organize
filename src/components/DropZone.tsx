@@ -2,7 +2,7 @@ import { useRef, useState, type ReactNode } from 'react';
 import dropArrow from '../assets/icons/drop-arrow.svg';
 import { Button } from './Button';
 import { ACCEPT_ATTR, ACCEPTED_LABEL } from '../config';
-import { getUi, setUi } from '../state/ui';
+import { emptyFolderDropped, getUi, setUi } from '../state/ui';
 import './DropZone.css';
 
 type Props = {
@@ -87,6 +87,7 @@ export function DropZone({ heading, sub, onFiles, className, grow }: Props) {
         setOver(false);
         void filesFromDataTransfer(e.dataTransfer).then((files) => {
           if (files.length) onFiles(files);
+          else emptyFolderDropped();
           // The window-level drag overlay may be showing; if the handler didn't take it over, close it.
           if (getUi().overlay === 'hungry') setUi({ overlay: 'none' });
         });

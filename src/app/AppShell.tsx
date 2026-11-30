@@ -178,9 +178,9 @@ function ToastHost() {
               className="toast__action"
               aria-keyshortcuts={TOAST_KEY}
               onClick={() => {
-                const to = toast.actionTo!;
+                const { actionTo: to, actionState: state } = toast;
                 close();
-                navigate(to);
+                navigate(to!, { state });
               }}
             >
               {toast.actionLabel}
