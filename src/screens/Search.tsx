@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useDeferredValue, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { Button, ButtonLink } from '../components/Button';
 import { DocPreview } from '../components/DocPreview';
@@ -73,15 +73,17 @@ export function Search() {
   const hasQuery = query.trim() !== '';
   const filtersOn = filters.module !== 'all' || filters.kind !== 'all' || filters.date !== 'any';
 
+  // Typing stays instant: results follow the query a moment later on slow machines.
+  const deferredQuery = useDeferredValue(query);
   const allDocs = state.docs;
   const allModules = state.modules;
   const results: SearchResult[] = useMemo(() => {
     const filtered = applyFilters(allDocs, filters, rangeFrom ? [rangeFrom, rangeTo] : null);
-    if (query.trim()) return searchDocs(filtered, allModules, texts ?? new Map(), query);
+    if (deferredQuery.trim()) return searchDocs(filtered, allModules, texts ?? new Map(), deferredQuery);
     // Empty query: recently opened / added documents (or everything the filters allow).
     const recent = filtered.sort((a, b) => (b.lastOpenedAt ?? '').localeCompare(a.lastOpenedAt ?? '') || b.addedAt - a.addedAt);
     return (filtersOn ? recent : recent.slice(0, RECENT_LIMIT)).map((doc) => ({ doc, score: 0, matches: [], fieldMatch: null, previewPage: 1 }));
-  }, [allDocs, allModules, filters, rangeFrom, rangeTo, texts, query, filtersOn]);
+  }, [allDocs, allModules, filters, rangeFrom, rangeTo, texts, deferredQuery, filtersOn]);
 
   const loading = hasQuery && texts === null;
   const noResults = hasQuery && !loading && results.length === 0;

@@ -37,6 +37,7 @@ export interface SearchResult {
 
 export function searchWords(query: string): string[] {
   return query
+    .normalize('NFC')
     .toLowerCase()
     .split(/\s+/)
     .map((w) => w.trim())
@@ -66,7 +67,8 @@ export function applyFilters(docs: Doc[], f: SearchFilters, range: [string, stri
 }
 
 const hasAll = (text: string, words: string[]) => {
-  const t = text.toLowerCase();
+  // PDFs often store umlauts decomposed ("u" + "¨"): compare in one Unicode form.
+  const t = text.normalize('NFC').toLowerCase();
   return words.every((w) => t.includes(w));
 };
 
@@ -116,6 +118,17 @@ function pageBody(text: string, title: string): string {
   return head && title.toLowerCase().startsWith(head) ? text.slice(m[0].length) : text;
 }
 
+/** Lower-cased search text per document, rebuilt only when the document or its page texts change. */
+const haystacks = new WeakMap<Doc, { pages: string[] | undefined; mods: string; text: string }>();
+function haystack(doc: Doc, moduleText: string, pages: string[] | undefined): string {
+  const hit = haystacks.get(doc);
+  if (hit && hit.pages === pages && hit.mods === moduleText) return hit.text;
+  const notesText = doc.notes.map((n) => `${n.quote ?? ''} ${n.text}`).join('\n');
+  const text = [doc.title, doc.fileName, moduleText, notesText, ...(pages ?? [])].join('\n').normalize('NFC').toLowerCase();
+  haystacks.set(doc, { pages, mods: moduleText, text });
+  return text;
+}
+
 export function searchDocs(docs: Doc[], modules: Module[], texts: Map<string, string[]>, query: string): SearchResult[] {
   const words = searchWords(query);
   if (!words.length) return [];
@@ -123,10 +136,10 @@ export function searchDocs(docs: Doc[], modules: Module[], texts: Map<string, st
   for (const doc of docs) {
     const mod = modules.find((m) => m.code === doc.module);
     const moduleText = mod ? `${mod.code} ${mod.name}` : (doc.module ?? '');
-    const pages = texts.get(doc.id) ?? [];
-    const notesText = doc.notes.map((n) => `${n.quote ?? ''} ${n.text}`).join('\n');
-    const all = [doc.title, doc.fileName, moduleText, notesText, ...pages].join('\n');
-    if (!hasAll(all, words)) continue;
+    const stored = texts.get(doc.id);
+    const pages = stored ?? [];
+    const hay = haystack(doc, moduleText, stored);
+    if (!words.every((w) => hay.includes(w))) continue;
 
     const matches: SearchMatch[] = [];
     pages.forEach((p, i) => {
