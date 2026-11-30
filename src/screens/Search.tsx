@@ -1,10 +1,12 @@
-import { useDeferredValue, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router';
+import { useDeferredValue, useEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent } from 'react';
+import { Link, useLocation, useNavigate, useNavigationType, useSearchParams } from 'react-router';
+import { eatFiles } from '../app/dropFlow';
 import { Button, ButtonLink } from '../components/Button';
 import { DocPreview } from '../components/DocPreview';
 import { DocumentCard } from '../components/DocumentCard';
 import { ModuleChip } from '../components/ModuleChip';
 import { Owl } from '../components/Owl/Owl';
+import { ACCEPT_ATTR } from '../config';
 import { fmtDate, plural } from '../lib/dates';
 import { allTexts, getTexts } from '../lib/fileStore';
 import { ROUTE_FOCUS } from '../lib/useScreenFocus';
@@ -58,6 +60,42 @@ function searchParams(q: string, f: SearchFilters): Record<string, string> {
 const targetOf = (r: SearchResult) => `/doc/${r.doc.id}${r.previewPage > 1 ? `?page=${r.previewPage}` : ''}`;
 const optionId = (id: string) => `search-result-${id}`;
 
+/** How long the pointer rests on a result before the preview follows it. */
+const HOVER_REST_MS = 150;
+
+/**
+ * The result that was highlighted when a document was opened, per history entry, so Back from
+ * the document lands on it again. Kept in sessionStorage (this tab, survives a reload).
+ */
+const PLACES_KEY = 'nameless:search-places';
+const PLACES_LIMIT = 30;
+let places: [string, string][] | null = null;
+function loadPlaces(): [string, string][] {
+  if (!places) {
+    try {
+      const saved: unknown = JSON.parse(sessionStorage.getItem(PLACES_KEY) ?? '[]');
+      places = Array.isArray(saved) ? saved.filter((p): p is [string, string] => Array.isArray(p) && p.length === 2) : [];
+    } catch {
+      places = [];
+    }
+  }
+  return places;
+}
+function rememberPlace(entry: string, docId: string) {
+  places = [...loadPlaces().filter(([k]) => k !== entry), [entry, docId] as [string, string]].slice(-PLACES_LIMIT);
+  try {
+    sessionStorage.setItem(PLACES_KEY, JSON.stringify(places));
+  } catch {
+    // Kept in memory for this visit.
+  }
+}
+const placeOf = (entry: string) => loadPlaces().find(([k]) => k === entry)?.[1] ?? null;
+/**
+ * The key of the history entry on screen. The router stores it in history.state, which is
+ * already up to date when the last ?q= of fast typing has not been rendered yet.
+ */
+const entryKey = (rendered: string) => ((window.history.state as { key?: unknown } | null)?.key as string | undefined) ?? rendered;
+
 /**
  * Page texts from IndexedDB, which documents have been looked up (with or without text), and
  * the long PDFs whose text after page 60 is still being read in the background.
@@ -77,24 +115,41 @@ export function Search() {
   const state = useAppState();
   const today = useToday();
   const navigate = useNavigate();
+  const location = useLocation();
+  const navigationType = useNavigationType();
   const [params, setParams] = useSearchParams();
   const urlQuery = params.get('q') ?? '';
   const filters = filtersFrom(params);
-  // The input keeps its own state (the URL updates a tick later); ?q= follows it.
+  // The input keeps its own state and ?q= follows it. The router shows each new ?q= a little
+  // later (in a transition), so on a slow computer it can still be showing a value the field had
+  // a few keystrokes ago. Values this field wrote are listed until they show up: they are its
+  // own echo and never typed back into it. Anything else (Back, Forward, the top-bar Search
+  // link) is a change from outside, and the field follows it.
   const [query, setQueryText] = useState(urlQuery);
-  const pushed = useRef(urlQuery);
+  const written = useRef<string[]>([]);
   useEffect(() => {
-    if (urlQuery !== pushed.current) {
-      pushed.current = urlQuery;
-      setQueryText(urlQuery);
+    const own = navigationType === 'REPLACE' ? written.current.indexOf(urlQuery) : -1;
+    if (own >= 0) {
+      written.current = written.current.slice(own + 1);
+      return;
     }
-  }, [urlQuery]);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+    written.current = [];
+    setQueryText(urlQuery);
+  }, [urlQuery, navigationType]);
+  // Back from a document highlights the result it was opened from again.
+  const [selectedId, setSelectedId] = useState<string | null>(() => placeOf(location.key));
+  /** The result coming back after Back, until it is on screen (and scrolled to) or the student moves on. */
+  const restoring = useRef(selectedId);
   /** True once the arrow keys moved the highlight: only then does the input point screen readers at it. */
   const [keyboardActive, setKeyboardActive] = useState(false);
   const [textCache, setTextCache] = useState<TextCache | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const filtersRef = useRef<HTMLDivElement>(null);
+  const picker = useRef<HTMLInputElement>(null);
+  const hoverTimer = useRef<number | undefined>(undefined);
+  const lastPointer = useRef<{ x: number; y: number } | null>(null);
+  const cancelHover = () => window.clearTimeout(hoverTimer.current);
+  useEffect(() => () => window.clearTimeout(hoverTimer.current), []);
 
   // Page texts: all of them on the first visit, then each new document's as it arrives
   // (a drop on this screen or in another tab adds documents while Search stays open).
@@ -201,8 +256,41 @@ export function Search() {
   const selIndex = selected ? results.indexOf(selected) : -1;
   const activeId = keyboardActive && selected ? optionId(selected.doc.id) : undefined;
 
+  // The result Back brought back: scroll it into view once the results are complete (page texts
+  // read) and hold it, unless the student has moved on (typed, filtered or picked another result).
+  const shownId = selected?.doc.id;
+  useEffect(() => {
+    const id = restoring.current;
+    if (!id) return;
+    if (selectedId !== id) {
+      restoring.current = null;
+      return;
+    }
+    if (loading || shownId !== id) return;
+    // A frame later: the shell scrolls a newly opened screen to the top after this runs.
+    const frame = requestAnimationFrame(() => {
+      restoring.current = null;
+      document.getElementById(optionId(id))?.scrollIntoView({ block: 'nearest' });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [selectedId, shownId, loading]);
+
+  /** Highlight a result from the keyboard or the mouse. */
+  const select = (id: string, keyboard: boolean) => {
+    cancelHover();
+    setSelectedId(id);
+    setKeyboardActive(keyboard);
+  };
+  /** Back to the first result, as after a new query or filter. */
+  const resetSelection = () => {
+    setSelectedId(null);
+    setKeyboardActive(false);
+  };
+
   const writeUrl = (q: string, f: SearchFilters) => {
-    pushed.current = q;
+    // A filter change keeps ?q= as it is: only a new value is waited for.
+    const queued = written.current;
+    if ((queued.length ? queued[queued.length - 1] : urlQuery) !== q) queued.push(q);
     // Replace, never push: typing and filtering must not add a history entry per keystroke.
     setParams(searchParams(q, f), { replace: true });
   };
@@ -210,14 +298,12 @@ export function Search() {
   const setQuery = (q: string) => {
     setQueryText(q);
     writeUrl(q, filters);
-    setSelectedId(null);
-    setKeyboardActive(false);
+    resetSelection();
   };
 
   const setFilters = (patch: Partial<SearchFilters>) => {
     writeUrl(query, { ...filters, ...patch });
-    setSelectedId(null);
-    setKeyboardActive(false);
+    resetSelection();
   };
 
   /** Reset every filter. Focus moves first, so it never falls to the page when the button goes away. */
@@ -231,8 +317,7 @@ export function Search() {
     inputRef.current?.focus();
     setQueryText('');
     writeUrl('', NO_FILTERS);
-    setSelectedId(null);
-    setKeyboardActive(false);
+    resetSelection();
   };
 
   const move = (d: number) => {
@@ -240,16 +325,36 @@ export function Search() {
     // The first arrow press points at the highlighted result (the one Enter opens); later ones move.
     const i = keyboardActive ? Math.min(results.length - 1, Math.max(0, selIndex + d)) : Math.max(0, selIndex);
     const id = results[i].doc.id;
-    setSelectedId(id);
-    setKeyboardActive(true);
+    select(id, true);
     document.getElementById(optionId(id))?.scrollIntoView({ block: 'nearest' });
   };
+
+  /**
+   * The mouse highlights a result (and the preview follows) once it rests there. Only real
+   * movement counts: the list scrolling under a still pointer (arrow keys) changes nothing, and
+   * results the pointer crosses on its way to the preview's Open button are passed over.
+   */
+  const pointAt = (id: string, e: PointerEvent) => {
+    if (e.pointerType === 'touch') return;
+    const last = lastPointer.current;
+    if (last && last.x === e.clientX && last.y === e.clientY) return;
+    lastPointer.current = { x: e.clientX, y: e.clientY };
+    cancelHover();
+    if (id === selected?.doc.id && !keyboardActive) return;
+    hoverTimer.current = window.setTimeout(() => select(id, false), HOVER_REST_MS);
+  };
+
+  /** Back from the document comes back to this result. */
+  const keepPlace = (docId: string) => rememberPlace(entryKey(location.key), docId);
 
   const openResult = (r: SearchResult, e?: MouseEvent) => {
     const to = targetOf(r);
     // Ctrl/Cmd/Shift-click and middle-click open a new tab, as they would on a link.
     if (e && (e.ctrlKey || e.metaKey || e.shiftKey || e.button === 1)) window.open(`#${to}`, '_blank', 'noopener');
-    else navigate(to);
+    else {
+      keepPlace(r.doc.id);
+      navigate(to);
+    }
   };
 
   const heading = hasQuery
@@ -280,10 +385,8 @@ export function Search() {
             className={`search__option${activeId === optionId(r.doc.id) ? ' search__option--active' : ''}`}
             role="option"
             aria-selected={r === selected}
-            onPointerEnter={() => {
-              setSelectedId(r.doc.id);
-              setKeyboardActive(false);
-            }}
+            onPointerMove={(e) => pointAt(r.doc.id, e)}
+            onPointerLeave={cancelHover}
             onClick={(e) => openResult(r, e)}
             onAuxClick={(e) => e.button === 1 && openResult(r, e)}
             onMouseDown={(e) => e.button === 1 && e.preventDefault()}
@@ -403,9 +506,24 @@ export function Search() {
               <p className="search__empty-text">
                 {state.settings.cornerOwl ? 'Drop files on the owl and they show up here' : 'Drop files anywhere in the app and they show up here'}
               </p>
-              <ButtonLink variant="secondary" to="/drop">
+              {/* Like every "Drop documents" button, it opens the file chooser and feeds the owl. */}
+              <Button variant="secondary" onClick={() => picker.current?.click()}>
                 Drop documents
-              </ButtonLink>
+              </Button>
+              <input
+                ref={picker}
+                type="file"
+                multiple
+                accept={ACCEPT_ATTR}
+                className="visually-hidden"
+                tabIndex={-1}
+                aria-hidden="true"
+                onChange={(e) => {
+                  const files = Array.from(e.target.files ?? []);
+                  e.target.value = '';
+                  if (files.length) void eatFiles(files);
+                }}
+              />
             </div>
           ) : filtersHide ? (
             <div className="search__empty">
@@ -448,7 +566,7 @@ export function Search() {
             <p className="search__footnote">Searches titles and the text inside your files. Everything stays on this computer.</p>
           </div>
 
-          {selected && <PreviewPanel result={selected} hasQuery={hasQuery} />}
+          {selected && <PreviewPanel result={selected} hasQuery={hasQuery} onOpen={() => keepPlace(selected.doc.id)} />}
         </div>
       )}
     </div>
@@ -460,13 +578,14 @@ function FilterChip({ label, color, on }: { label: string; color?: string; on: b
 }
 
 /** Preview Panel (60:2369): selected result, its page and the matches. */
-function PreviewPanel({ result, hasQuery }: { result: SearchResult; hasQuery: boolean }) {
+function PreviewPanel({ result, hasQuery, onOpen }: { result: SearchResult; hasQuery: boolean; onOpen: () => void }) {
   const { doc, matches, fieldMatches, previewPage } = result;
   const to = targetOf(result);
   const pageHits = matches.some((m) => m.where === 'page' && m.page === previewPage);
-  const meta = [doc.module ?? 'Unsorted', fmtDate(doc.date), doc.kind];
-  if (hasQuery && matches.length) meta.push(plural(matches.length, 'match', 'matches'));
+  // The count is the number of rows under "Matches": pages, notes, and the title, file name or module.
   const rows = [...matches, ...fieldMatches];
+  const meta = [doc.module ?? 'Unsorted', fmtDate(doc.date), doc.kind];
+  if (hasQuery && rows.length) meta.push(plural(rows.length, 'match', 'matches'));
 
   return (
     <aside className="search__preview" aria-label={`Preview: ${doc.title}`}>
@@ -475,14 +594,15 @@ function PreviewPanel({ result, hasQuery }: { result: SearchResult; hasQuery: bo
           <h2 className="search__preview-title" title={doc.title}>
             {doc.title}
           </h2>
-          <p className="search__preview-meta">{meta.join(' · ')}</p>
+          {/* On a phone the line wraps between facts, never inside one, and each dot stays at a line end. */}
+          <p className="search__preview-meta">{meta.map((m) => m.replace(/ /g, '\u00a0')).join('\u00a0· ')}</p>
         </div>
-        <ButtonLink variant="primary" to={to} aria-label={previewPage > 1 ? `Open at page ${previewPage}` : undefined}>
+        <ButtonLink variant="primary" to={to} onClick={onOpen} aria-label={previewPage > 1 ? `Open at page ${previewPage}` : undefined}>
           Open
         </ButtonLink>
       </div>
 
-      <Link to={to} className="search__stage" aria-label={`Open ${doc.title} at page ${previewPage}`} tabIndex={-1}>
+      <Link to={to} onClick={onOpen} className="search__stage" aria-label={`Open ${doc.title} at page ${previewPage}`} tabIndex={-1}>
         <span className="search__paper">
           <DocPreview
             key={`${doc.id}-${previewPage}`}
@@ -507,7 +627,7 @@ function PreviewPanel({ result, hasQuery }: { result: SearchResult; hasQuery: bo
                 const s = qs.toString();
                 return (
                   <li key={i}>
-                    <Link to={`/doc/${doc.id}${s ? `?${s}` : ''}`} className="search__match">
+                    <Link to={`/doc/${doc.id}${s ? `?${s}` : ''}`} onClick={onOpen} className="search__match">
                       {text}
                     </Link>
                   </li>
