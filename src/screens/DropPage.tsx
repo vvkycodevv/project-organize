@@ -4,7 +4,7 @@ import { ButtonLink } from '../components/Button';
 import { DropZone } from '../components/DropZone';
 import { fmtDate, plural } from '../lib/dates';
 import { setPageDropHandler } from '../app/dropFlow';
-import { sortFiles, useSorting, type SortJob } from '../state/sorting';
+import { listSummary, sortFiles, useSorting, type SortJob } from '../state/sorting';
 import { docById, moduleColor, suggestedDocs, unsortedDocs, useAppState } from '../state/store';
 import { useCornerOwl } from '../state/ui';
 import type { AppState } from '../state/types';
@@ -87,7 +87,7 @@ export function DropPage() {
         <>
           <section className="drop-page__list" aria-labelledby="drop-page-list-title">
             <h2 id="drop-page-list-title" className="drop-page__list-title">
-              Sorting {plural(visible.length, 'document')}
+              {reading ? `Sorting ${plural(visible.length, 'document')}` : listSummary(visible)}
             </h2>
             <ul className="drop-page__rows" aria-live="polite">
               {visible.map((job) => (

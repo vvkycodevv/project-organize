@@ -149,6 +149,17 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* Phones: the message wraps instead of losing its end ("… is already in ITPRB"). Max-content keeps the
+   centred toast as wide as the screen allows, not half of it. */
+@media (max-width: 600px) {
+  .toast {
+    width: max-content;
+    white-space: normal;
+  }
+  .toast__text {
+    overflow-wrap: anywhere;
+  }
+}
 /* Padding gives the focus ring room; the negative margin keeps the Figma geometry */
 .toast__action {
   font-weight: 600;

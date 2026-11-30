@@ -12,10 +12,15 @@
       html[data-theme='light'] { background: #f4ede2; }
     </style>
     <script>
-      // Apply the saved appearance before the first paint, so a light-theme reload never flashes dark.
+      // Apply the appearance before the first paint, so a light-theme reload never flashes dark.
+      // 'system' (the default, also for a first visit) follows the computer's light or dark setting.
       try {
         var saved = JSON.parse(localStorage.getItem('nameless:v1') || 'null');
-        if (saved && saved.settings && saved.settings.appearance === 'light') {
+        var chosen = saved && saved.settings && saved.settings.appearance;
+        // Saves from before library ids stored Dark as the default, not as a choice (as in store.ts).
+        if (chosen === 'dark' && typeof saved.libraryId !== 'string') chosen = 'system';
+        var light = chosen === 'light' || (chosen !== 'dark' && window.matchMedia && matchMedia('(prefers-color-scheme: light)').matches);
+        if (light) {
           document.documentElement.dataset.theme = 'light';
           document.querySelector('meta[name="theme-color"]').setAttribute('content', '#f4ede2');
         }

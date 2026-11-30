@@ -6,7 +6,7 @@ import { DocPreview, forgetPreview } from '../components/DocPreview';
 import { Field, Input } from '../components/Input';
 import { ModuleSelect } from '../components/ModuleSelect';
 import { APP_NAME } from '../config';
-import { fmtDate, fmtSize, parseDisplayDate, plural } from '../lib/dates';
+import { dateError, fmtDate, fmtSize, parseDisplayDate, plural } from '../lib/dates';
 import { libraryPath, writeToLibrary } from '../lib/library';
 import { actions, activeModules, DEFAULT_SETTINGS, docById, getState, moduleColor, useAppState } from '../state/store';
 import type { AppState, Doc } from '../state/types';
@@ -56,7 +56,7 @@ function DetailsBody({ doc, state }: { doc: Doc; state: AppState }) {
   const errors = {
     title: title.trim() ? null : 'Give the document a title',
     module: module ? null : 'Pick a module',
-    date: isoDate ? null : 'Use the format dd/mm/yyyy',
+    date: isoDate ? null : dateError(dateText),
     fileName: fileName.trim() ? null : 'The file needs a name',
   };
   const hasErrors = Object.values(errors).some(Boolean);
