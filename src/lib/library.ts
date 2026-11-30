@@ -34,9 +34,12 @@ export const librarySupported = typeof window !== 'undefined' && typeof window.s
 export async function connectLibrary(): Promise<string | null> {
   if (!window.showDirectoryPicker) return null;
   const handle = (await window.showDirectoryPicker({ id: 'library', mode: 'readwrite', startIn: 'documents' })) as DirHandle;
+  const before = await getMeta<DirHandle>(HANDLE_KEY).catch(() => undefined);
+  const sameFolder = !!before && (await before.isSameEntry(handle).catch(() => false));
   await putMeta(HANDLE_KEY, handle);
-  // A different folder starts empty: earlier paths belonged to the previous one.
-  await putMeta(PATHS_KEY, {});
+  // A different folder starts empty: earlier paths belonged to the previous one. (Files a
+  // folder already holds are recognised by their content when the documents are copied in.)
+  if (!sameFolder) await putMeta(PATHS_KEY, {});
   return handle.name;
 }
 
@@ -88,17 +91,6 @@ async function dirAt(root: DirHandle, parts: string[], create: boolean): Promise
   }
 }
 
-async function fileExists(root: DirHandle, path: string[]): Promise<boolean> {
-  const dir = await dirAt(root, path.slice(0, -1), false);
-  if (!dir) return false;
-  try {
-    await dir.getFileHandle(path[path.length - 1]);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 async function writeAt(root: DirHandle, path: string[], data: Blob | string) {
   const dir = await dirAt(root, path.slice(0, -1), true);
   if (!dir) throw new Error('Folder not available');
@@ -138,31 +130,72 @@ function serial<T>(job: () => Promise<T>): Promise<T> {
   return run;
 }
 
+/** The file at `path`, or null when there is none. */
+async function fileAt(root: DirHandle, path: string[]): Promise<File | null> {
+  const dir = await dirAt(root, path.slice(0, -1), false);
+  if (!dir) return null;
+  try {
+    return await (await dir.getFileHandle(path[path.length - 1])).getFile();
+  } catch {
+    return null;
+  }
+}
+
+/** Same size and the same bytes, compared a megabyte at a time. */
+async function sameContent(a: Blob, b: Blob): Promise<boolean> {
+  if (a.size !== b.size) return false;
+  const CHUNK = 1 << 20;
+  for (let at = 0; at < a.size; at += CHUNK) {
+    const [x, y] = await Promise.all([a.slice(at, at + CHUNK).arrayBuffer(), b.slice(at, at + CHUNK).arrayBuffer()]);
+    const u = new Uint8Array(x);
+    const v = new Uint8Array(y);
+    for (let i = 0; i < u.length; i++) if (u[i] !== v[i]) return false;
+  }
+  return true;
+}
+
 /**
  * Copy a filed document into the library folder, or move it there after an edit.
  * Silently skips when no folder is connected or access lapsed (Settings offers to allow it again).
  */
 export function writeToLibrary(doc: Doc, ask = false): Promise<boolean> {
   if (!doc.hasFile) return Promise.resolve(false);
-  return serial(() => write(doc, ask));
+  return serial(() => write(doc, ask)).then((r) => r !== 'failed');
 }
 
-async function write(doc: Doc, ask: boolean): Promise<boolean> {
+/**
+ * 'written' when the file was copied or moved, 'kept' when the folder already held this exact
+ * file where the document belongs (the same folder chosen again, or a folder another browser
+ * filled): it is adopted instead of copied a second time as "Title (2).ext".
+ */
+type WriteResult = 'written' | 'kept' | 'failed';
+
+async function write(doc: Doc, ask: boolean): Promise<WriteResult> {
   try {
     const root = await libraryHandle(ask);
-    if (!root) return false;
+    if (!root) return 'failed';
     const blob = await getFile(doc.id);
-    if (!blob) return false;
+    if (!blob) return 'failed';
     const paths = (await getMeta<PathMap>(PATHS_KEY)) ?? {};
     const previous = paths[doc.id];
     const wanted = libraryPath(doc);
-    // Never overwrite another document's file: pick "Title (2).ext" and so on.
-    let target = wanted;
+    // Never overwrite another document's file: pick "Title (2).ext" and so on. A file that is
+    // already this document byte for byte is taken over rather than copied again.
     const owners = Object.entries(paths).filter(([id]) => id !== doc.id).map(([, p]) => p);
-    for (let n = 2; !same(target, previous) && (owners.some((p) => same(p, target)) || (await fileExists(root, target))); n++) {
+    let target = wanted;
+    let kept = false;
+    for (let n = 2; !same(target, previous); n++) {
+      if (!owners.some((p) => same(p, target))) {
+        const there = await fileAt(root, target);
+        if (!there) break;
+        if (await sameContent(there, blob)) {
+          kept = true;
+          break;
+        }
+      }
       target = [...wanted.slice(0, -1), numbered(wanted[wanted.length - 1], n)];
     }
-    await writeAt(root, target, blob);
+    if (!kept) await writeAt(root, target, blob);
     if (previous && !same(previous, target)) {
       // Moved (new title, date or module): bring exported notes along and drop the old copy.
       const oldNotes = notesPathOf(previous);
@@ -173,9 +206,9 @@ async function write(doc: Doc, ask: boolean): Promise<boolean> {
       await removeAt(root, previous);
     }
     await putMeta(PATHS_KEY, { ...paths, [doc.id]: target });
-    return true;
+    return kept ? 'kept' : 'written';
   } catch {
-    return false;
+    return 'failed';
   }
 }
 
@@ -196,20 +229,18 @@ export async function syncLibrary(
   docs: Doc[],
   onProgress?: (done: number, total: number) => void,
   stopped: () => boolean = () => false,
-): Promise<{ written: number; failed: number }> {
+): Promise<{ written: number; kept: number; failed: number }> {
   const withFile = docs.filter((d) => d.hasFile);
   const paths = (await getMeta<PathMap>(PATHS_KEY).catch(() => undefined)) ?? {};
   const todo = withFile.filter((d) => !isCurrent(paths[d.id], libraryPath(d)));
-  let written = 0;
-  let failed = 0;
+  const count = { written: 0, kept: 0, failed: 0 };
   onProgress?.(0, todo.length);
   for (const doc of todo) {
     if (stopped()) break;
-    if (await writeToLibrary(doc)) written++;
-    else failed++;
-    onProgress?.(written + failed, todo.length);
+    count[await serial(() => write(doc, false))]++;
+    onProgress?.(count.written + count.kept + count.failed, todo.length);
   }
-  return { written, failed };
+  return count;
 }
 
 /** Remove a deleted document's file (and exported notes) from the folder. */

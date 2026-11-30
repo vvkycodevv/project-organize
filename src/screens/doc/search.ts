@@ -71,36 +71,104 @@ export function applyFilters(docs: Doc[], f: SearchFilters, range: [string, stri
   );
 }
 
-const hasAll = (folded: string, words: string[]) => words.every((w) => folded.includes(w));
+const STOP = new Set(['a', 'an', 'and', 'or', 'the', 'to', 'of', 'in', 'on', 'for', 'with', 'at', 'by', 'from', 'is', 'are', 'und', 'der', 'die', 'das', 'im', 'mit']);
+
+/** A line that starts a new item: a bullet or dash, "1." or "2)", "a)". */
+const ITEM_START = /^(?:[•◦▪▫‣∙○●■□►▸➢✓✔–—*+-]\s|\(?\d{1,3}[.)]\s|\(?[a-z][.)]\s)/iu;
+
+/** True when the text ends in a way no writer ends a line: on a comma, a hyphen or a word like "and". */
+function cutShort(text: string): boolean {
+  const t = text.trimEnd();
+  if (/[,;(]$|\p{L}-$/u.test(t)) return true;
+  const last = t.match(/\p{L}+$/u)?.[0].toLowerCase();
+  return !!last && STOP.has(last);
+}
+
+/**
+ * True when the break between two lines is only where the layout wrapped a sentence (PDF text
+ * breaks at every printed line; Markdown is often wrapped by hand). A line that ends a sentence,
+ * and a line that starts an item, keep their break.
+ */
+function softBreak(line: string, next: string): boolean {
+  const a = line.trimEnd();
+  const b = next.trimStart();
+  if (!a || !b || ITEM_START.test(b)) return false;
+  if (/[.!?:]["'”’»)\]]*$/u.test(a)) return false;
+  return /^\p{Ll}/u.test(b) || cutShort(a);
+}
+
+/** Two wrapped lines as one ("estimate" + "varies", "well-" + "known"). */
+const joinWrapped = (a: string, b: string) => (/\p{L}-$/u.test(a.trimEnd()) ? a.trimEnd() + b.trimStart() : `${a.trimEnd()} ${b.trimStart()}`);
+
+/** Lines the layout wrapped, joined back into the sentence they belong to. */
+export function joinSoftWraps(text: string): string {
+  const out: string[] = [];
+  for (const line of text.split('\n')) {
+    if (out.length && softBreak(out[out.length - 1], line)) out[out.length - 1] = joinWrapped(out[out.length - 1], line);
+    else out.push(line);
+  }
+  return out.join('\n');
+}
+
+const MD_RULE = /^\s*([-*_])(\s*\1){2,}\s*$/;
+const MD_LEAD = /^\s*(?:#{1,6}\s+|>\s?|[-*+]\s+|\d{1,3}[.)]\s+|\[[ xX]\]\s+)/;
+const MD_FENCE = /^\s*(`{3,}|~{3,})/;
+
+/** One line of Markdown without emphasis, link and code markup. Code spans keep their text as written. */
+function inlinePlain(line: string): string {
+  const code: string[] = [];
+  return line
+    .replace(/(`+)(.+?)\1(?!`)/g, (_, _ticks: string, inner: string) => `\uE000${code.push(inner) - 1}\uE001`)
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/`+/g, '')
+    .replace(/(\*\*|__)(?=\S)(.*?\S)\1/g, '$2')
+    .replace(/(^|[^\p{L}\p{N}*])\*(?=\S)([^*]*?\S)\*(?![\p{L}\p{N}*])/gu, '$1$2')
+    .replace(/(^|[^\p{L}\p{N}_])_(?=\S)([^_]*?\S)_(?![\p{L}\p{N}_])/gu, '$1$2')
+    .replace(/\uE000(\d+)\uE001/g, (_, i: string) => code[Number(i)]);
+}
 
 /**
  * Markdown as plain text: no heading, list, quote or rule markers, no emphasis or code ticks,
- * link and image text only. Line breaks stay, so snippets can keep to one line.
+ * link and image text only. Code (spans and fenced blocks) stays as written. Lines wrapped by
+ * hand inside a paragraph or list item are joined; other line breaks stay, so snippets can keep
+ * to one item.
  */
 export function plainMarkdown(text: string): string {
-  return text
-    .split('\n')
-    .map((line) => {
-      let l = line;
-      if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(l)) return '';
-      // Leading markers can stack ("> - [ ] item"), so strip them until none are left.
-      for (let prev = ''; prev !== l; ) {
-        prev = l;
-        l = l.replace(/^\s*(?:#{1,6}\s+|>\s?|[-*+]\s+|\d{1,3}[.)]\s+|\[[ xX]\]\s+)/, '');
-      }
-      return l
-        .replace(/\s+#+\s*$/, '')
-        .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
-        .replace(/`+/g, '')
-        .replace(/(\*\*|__)(?=\S)(.*?\S)\1/g, '$2')
-        .replace(/(^|[^\p{L}\p{N}*])\*(?=\S)([^*]*?\S)\*(?![\p{L}\p{N}*])/gu, '$1$2')
-        .replace(/(^|[^\p{L}\p{N}_])_(?=\S)([^_]*?\S)_(?![\p{L}\p{N}_])/gu, '$1$2');
-    })
-    .join('\n');
+  const out: string[] = [];
+  /** The last line is paragraph or item text that a wrapped line may continue. */
+  let open = false;
+  let fence = '';
+  for (const line of text.split('\n')) {
+    const f = line.match(MD_FENCE)?.[1];
+    if (fence || f) {
+      if (f && (!fence || (f[0] === fence[0] && f.length >= fence.length))) {
+        fence = fence ? '' : f;
+        out.push('');
+      } else out.push(line);
+      open = false;
+      continue;
+    }
+    if (MD_RULE.test(line)) {
+      out.push('');
+      open = false;
+      continue;
+    }
+    // Leading markers can stack ("> - [ ] item"), so strip them until none are left.
+    let l = line;
+    for (let prev = ''; prev !== l; ) {
+      prev = l;
+      l = l.replace(MD_LEAD, '');
+    }
+    const heading = /^\s*#{1,6}\s/.test(line);
+    const table = /^\s*\|/.test(line);
+    const marked = l.trim() !== line.trim();
+    const plain = inlinePlain(heading ? l.replace(/\s+#+\s*$/, '') : l);
+    if (open && !marked && !table && softBreak(out[out.length - 1], plain)) out[out.length - 1] = joinWrapped(out[out.length - 1], plain);
+    else out.push(plain);
+    open = !heading && !table && !!plain.trim();
+  }
+  return out.join('\n');
 }
-
-const WORD_CHAR = /[\p{L}\p{N}\p{M}_]/u;
-const STOP = new Set(['a', 'an', 'and', 'or', 'the', 'to', 'of', 'in', 'on', 'for', 'with', 'at', 'by', 'from', 'is', 'are', 'und', 'der', 'die', 'das', 'im', 'mit']);
 
 /** A folded copy of `text` and, for every folded character, its index in `text`. */
 function foldWithIndex(text: string): { folded: string; index: number[] } {
@@ -138,8 +206,9 @@ export function snippetAround(raw: string, words: string[], max = 52): string {
   const nl = text.indexOf('\n', at);
   const lineEnd = nl < 0 ? text.length : nl;
 
-  // Back to the start of the hit word.
-  while (at > lineStart && WORD_CHAR.test(text[at - 1])) at -= 1;
+  // Back to the start of the hit word, with any marks it starts with ("**kwargs", "(see"), but
+  // not far: text without spaces (Chinese, a long link) would otherwise be quoted from its start.
+  for (const hitAt = at; at > lineStart && hitAt - at < 24 && /\S/.test(text[at - 1]); ) at -= 1;
   // Context before the hit, in the same line and sentence.
   let start = at;
   for (let n = 0; n < 2; n++) {
@@ -157,19 +226,22 @@ export function snippetAround(raw: string, words: string[], max = 52): string {
     complete = true;
   } else if (end >= lineEnd) {
     end = lineEnd;
-    complete = true;
+    // A line that stops on "and" or a comma goes on below it, so the quote is cut there.
+    complete = !cutShort(text.slice(start, lineEnd));
   } else if (/\S/.test(text[end])) {
     const space = text.lastIndexOf(' ', end);
     if (space > hitEnd) end = space;
   }
 
-  let out = text.slice(start, end).replace(/\s+/g, ' ').trim().replace(/[,;:\s]+$/, '');
+  const tidy = (s: string) => s.replace(/[,;:(\s]+$/, '');
+  let out = tidy(text.slice(start, end).replace(/\s+/g, ' ').trim());
   if (!complete) {
-    // Drop dangling small words ("... and impact to" -> "... and impact").
+    // Drop dangling small words ("... and impact to" -> "... and impact"), never the hit itself.
+    const keep = text.slice(start, hitEnd).replace(/\s+/g, ' ').trim().length;
     for (;;) {
       const m = out.match(/\s+(\S+)$/);
-      if (!m || !STOP.has(m[1].toLowerCase())) break;
-      out = out.slice(0, -m[0].length).replace(/[,;:\s]+$/, '');
+      if (!m || !STOP.has(m[1].toLowerCase()) || out.length - m[0].length < keep) break;
+      out = tidy(out.slice(0, -m[0].length));
     }
   }
   const lead = start > lineStart && !/[.!?]\s*$/.test(text.slice(lineStart, start)) ? '…' : '';
@@ -193,19 +265,34 @@ function pageBody(text: string, title: string): string {
   return head && fold(title).startsWith(head) ? text.slice(m[0].length) : text;
 }
 
-/** Page texts as they are searched and quoted (NFC; Markdown as plain text), per stored text array. */
-const readable = new WeakMap<string[], { title: string; bodies: string[]; folded: string[] }>();
-function readablePages(doc: Doc, stored: string[] | undefined): { bodies: string[]; folded: string[] } {
-  if (!stored) return { bodies: [], folded: [] };
+/** A page as it is searched and quoted, and (Markdown) the text as written, for literal searches like "## Decisions". */
+interface ReadablePage {
+  body: string;
+  folded: string;
+  raw?: { body: string; folded: string };
+}
+
+/**
+ * Page texts as they are searched and quoted, per stored text array: NFC; PDF lines the layout
+ * wrapped joined into sentences; Markdown as plain text.
+ */
+const readable = new WeakMap<string[], { title: string; pages: ReadablePage[] }>();
+function readablePages(doc: Doc, stored: string[] | undefined): ReadablePage[] {
+  if (!stored) return [];
   const hit = readable.get(stored);
-  if (hit && hit.title === doc.title) return hit;
-  const bodies = stored.map((p) => {
+  if (hit && hit.title === doc.title) return hit.pages;
+  const pages = stored.map((p): ReadablePage => {
     const t = p.normalize('NFC');
-    return pageBody(doc.kind === 'MD' ? plainMarkdown(t) : t, doc.title);
+    if (doc.kind === 'MD') {
+      const body = pageBody(plainMarkdown(t), doc.title);
+      const raw = pageBody(t, doc.title);
+      return { body, folded: fold(body), raw: raw === body ? undefined : { body: raw, folded: fold(raw) } };
+    }
+    const body = doc.kind === 'PDF' ? joinSoftWraps(pageBody(t, doc.title)) : pageBody(t, doc.title);
+    return { body, folded: fold(body) };
   });
-  const entry = { title: doc.title, bodies, folded: bodies.map(fold) };
-  readable.set(stored, entry);
-  return entry;
+  readable.set(stored, { title: doc.title, pages });
+  return pages;
 }
 
 /** Folded search text per document, rebuilt only when the document or its page texts change. */
@@ -214,7 +301,8 @@ function haystack(doc: Doc, moduleText: string, pages: string[] | undefined): st
   const hit = haystacks.get(doc);
   if (hit && hit.pages === pages && hit.mods === moduleText) return hit.text;
   const notesText = doc.notes.map((n) => `${n.quote ?? ''} ${n.text}`).join('\n');
-  const text = fold([doc.title, doc.fileName, moduleText, notesText, ...readablePages(doc, pages).bodies].join('\n'));
+  const pageText = readablePages(doc, pages).flatMap((p) => (p.raw ? [p.body, p.raw.body] : [p.body]));
+  const text = fold([doc.title, doc.fileName, moduleText, notesText, ...pageText].join('\n'));
   haystacks.set(doc, { pages, mods: moduleText, text });
   return text;
 }
@@ -239,12 +327,19 @@ export function searchDocs(docs: Doc[], modules: Module[], texts: Map<string, st
     const rest = words.filter((w) => !inFields.includes(w));
     const need = rest.length ? rest : words;
 
-    const { bodies, folded } = readablePages(doc, stored);
+    const pages = readablePages(doc, stored);
     const notes = doc.notes.map((n) => {
       const t = `${n.quote ? `${n.quote}. ` : ''}${n.text}`;
       return { n, t, f: fold(t) };
     });
-    const pageMatch = (i: number, ws: string[]): SearchMatch => ({ where: 'page', page: i + 1, label: `Page ${i + 1}`, snippet: snippetAround(bodies[i], ws) });
+    const onPage = (p: ReadablePage, w: string) => p.folded.includes(w) || !!p.raw?.folded.includes(w);
+    const pageMatch = (i: number, ws: string[]): SearchMatch => {
+      const p = pages[i];
+      // Quote the plain text, or the text as written when only that has the words ("## Decisions").
+      const count = (f: string) => ws.filter((w) => f.includes(w)).length;
+      const quote = p.raw && count(p.raw.folded) > count(p.folded) ? p.raw.body : p.body;
+      return { where: 'page', page: i + 1, label: `Page ${i + 1}`, snippet: snippetAround(quote, ws) };
+    };
     const noteMatch = (x: (typeof notes)[number], ws: string[]): SearchMatch => ({
       where: 'note',
       page: x.n.page,
@@ -253,12 +348,12 @@ export function searchDocs(docs: Doc[], modules: Module[], texts: Map<string, st
     });
 
     const matches: SearchMatch[] = [];
-    folded.forEach((f, i) => hasAll(f, need) && matches.push(pageMatch(i, need)));
-    for (const x of notes) if (hasAll(x.f, need)) matches.push(noteMatch(x, need));
+    pages.forEach((p, i) => need.every((w) => onPage(p, w)) && matches.push(pageMatch(i, need)));
+    for (const x of notes) if (need.every((w) => x.f.includes(w))) matches.push(noteMatch(x, need));
     if (!matches.length && rest.length) {
       // The words are spread over several pages or notes: list each one that has some of them.
-      folded.forEach((f, i) => {
-        const some = rest.filter((w) => f.includes(w));
+      pages.forEach((p, i) => {
+        const some = rest.filter((w) => onPage(p, w));
         if (some.length) matches.push(pageMatch(i, some));
       });
       for (const x of notes) {

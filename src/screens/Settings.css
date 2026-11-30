@@ -125,6 +125,41 @@
   white-space: nowrap;
   vertical-align: 1px;
 }
+/* A narrow card (phones, and the card in a 2 or 3 column grid near its smallest): the name gets
+   the first line beside the code, and Edit / Archive move to a second line under it. */
+.settings__modules {
+  container: modules / inline-size;
+}
+@container modules (max-width: 319px) {
+  .settings__module:not(.settings__module--editing) {
+    display: grid;
+    grid-template-columns: 12px minmax(48px, auto) auto auto minmax(0, 1fr);
+    gap: 6px 12px;
+  }
+  .settings__module:not(.settings__module--editing) .settings__name {
+    grid-column: 3 / -1;
+  }
+  .settings__name + .settings__row-action {
+    grid-area: 2 / 3;
+    justify-self: start;
+  }
+  .settings__row-action + .settings__row-action {
+    grid-area: 2 / 4;
+    justify-self: start;
+  }
+  .settings__tag {
+    display: block;
+    width: fit-content;
+    margin: 4px 0 0;
+  }
+  /* The editor puts the code field under the name, so the name field keeps a usable width. */
+  .settings__modules .settings__editor {
+    grid-template-columns: 16px minmax(0, 1fr);
+  }
+  .settings__modules .settings__editor-code {
+    grid-column: 2;
+  }
+}
 
 .settings__add {
   display: inline-flex;

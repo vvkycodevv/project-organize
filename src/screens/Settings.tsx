@@ -274,6 +274,13 @@ function ModulesCard({ modules }: { modules: Module[] }) {
   );
 }
 
+/** The first of M1, M2, M3… that no other module uses. */
+function firstFreeCode(taken: string[]): string {
+  let n = 1;
+  while (taken.includes(`M${n}`)) n += 1;
+  return `M${n}`;
+}
+
 /** Inline row editor for "Edit" and "+ Add module". */
 function ModuleEditor({
   initial,
@@ -295,8 +302,9 @@ function ModuleEditor({
   const nameRef = useRef<HTMLInputElement>(null);
   const codeRef = useRef<HTMLInputElement>(null);
   const msgId = useId();
-  // Names without Latin letters or digits ("数学") give no code: fall back to M1, M2…, as Setup does.
-  const suggestion = suggestCode(name, taken) || suggestCode(`Module ${taken.length + 1}`, taken);
+  // Names without Latin letters or digits ("数学") give no code: an edited module keeps its own,
+  // a new one gets the first free M1, M2…
+  const suggestion = suggestCode(name, taken) || initial?.code || firstFreeCode(taken);
   const isNew = !initial;
 
   useEffect(() => {
@@ -425,7 +433,7 @@ function StorageCard({ settings }: { settings: AppSettings }) {
   const copyExisting = async (folder: string) => {
     const run = ++copyRun.current;
     const current = () => run === copyRun.current;
-    const { written, failed } = await syncLibrary(
+    const { written, kept, failed } = await syncLibrary(
       folderDocs(getState()),
       (done, total) => current() && setCopying(total ? { done, total } : null),
       () => !current(),
@@ -433,15 +441,18 @@ function StorageCard({ settings }: { settings: AppSettings }) {
     if (!current()) return;
     setCopying(null);
     const total = written + failed;
-    if (!total) return;
-    showToast(
-      {
-        text: failed
-          ? `${written} of ${plural(total, 'filed document')} copied to ${folder}. ${failed === 1 ? "One couldn't" : `${failed} couldn't`} be written`
-          : `${plural(written, 'filed document')} copied to ${folder}`,
-      },
-      failed ? 6000 : 4500,
-    );
+    // Files the folder already had (the same folder chosen again) are taken over, not copied twice.
+    const was = kept === 1 ? 'was' : 'were';
+    let text = '';
+    if (total) {
+      text = failed
+        ? `${written} of ${plural(total, 'filed document')} copied to ${folder}. ${failed === 1 ? "One couldn't" : `${failed} couldn't`} be written`
+        : `${plural(written, 'filed document')} copied to ${folder}`;
+      if (kept) text += `. ${kept} ${was} already there`;
+    } else if (kept) {
+      text = `${plural(kept, 'filed document')} ${was} already in ${folder}`;
+    }
+    if (text) showToast({ text }, failed ? 6000 : 4500);
   };
 
   const stop = async () => {

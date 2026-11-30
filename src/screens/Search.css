@@ -103,7 +103,8 @@
   border-color: var(--color-primary-border);
   box-shadow: inset 0 0 0 0.5px var(--color-primary-border);
 }
-.search__card.doc-card--selected:focus-visible {
+.search__card.doc-card--selected:focus-visible,
+.search__option--active .search__card.doc-card--selected {
   box-shadow:
     inset 0 0 0 0.5px var(--color-primary),
     var(--focus-ring);

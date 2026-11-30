@@ -7,8 +7,9 @@ import { ModuleChip } from '../components/ModuleChip';
 import { Owl } from '../components/Owl/Owl';
 import { fmtDate, plural } from '../lib/dates';
 import { allTexts, getTexts } from '../lib/fileStore';
-import { activeModules, useAppState, useToday } from '../state/store';
-import type { FileKind } from '../state/types';
+import { ROUTE_FOCUS } from '../lib/useScreenFocus';
+import { activeModules, getState, useAppState, useToday } from '../state/store';
+import type { Doc, FileKind } from '../state/types';
 import { useCornerOwl } from '../state/ui';
 import {
   applyFilters,
@@ -57,8 +58,19 @@ function searchParams(q: string, f: SearchFilters): Record<string, string> {
 const targetOf = (r: SearchResult) => `/doc/${r.doc.id}${r.previewPage > 1 ? `?page=${r.previewPage}` : ''}`;
 const optionId = (id: string) => `search-result-${id}`;
 
-/** Page texts from IndexedDB, plus which documents have been looked up (with or without text). */
-type TextCache = { texts: Map<string, string[]>; checked: Set<string> };
+/**
+ * Page texts from IndexedDB, which documents have been looked up (with or without text), and
+ * the long PDFs whose text after page 60 is still being read in the background.
+ */
+type TextCache = { texts: Map<string, string[]>; checked: Set<string>; reading: Set<string> };
+
+const READ_POLL_MS = 1000;
+/** A long PDF has this long after it was added for the rest of its text to arrive (more for more pages). */
+const readWindow = (d: Doc) => Math.min(180_000, Math.max(30_000, d.pages * 300));
+/** True while a long PDF's stored text still lacks pages that are being read in the background. */
+function stillReading(d: Doc | undefined, pages: string[] | undefined, now: number): boolean {
+  return !!d && d.hasFile && d.kind === 'PDF' && (pages?.length ?? 0) < d.pages && now - d.addedAt < readWindow(d);
+}
 
 /** 2.12 Search and 2.12e Search / No results. The query and filters live in ?q=&module=&type=&date=. */
 export function Search() {
@@ -99,16 +111,53 @@ export function Search() {
       : allTexts().catch(() => new Map());
     void load.then((found) => {
       if (cancelled) return;
+      const now = Date.now();
+      const docs = new Map(getState().docs.map((d) => [d.id, d]));
       setTextCache((prev) => {
         const texts = new Map(prev?.texts);
         for (const [id, pages] of found) texts.set(id, pages);
-        return { texts, checked: new Set([...(prev?.checked ?? []), ...(missing ?? ids), ...found.keys()]) };
+        const looked = missing ?? ids;
+        const reading = new Set([...(prev?.reading ?? []), ...looked].filter((id) => stillReading(docs.get(id), texts.get(id), now)));
+        return { texts, checked: new Set([...(prev?.checked ?? []), ...looked, ...found.keys()]), reading };
       });
     });
     return () => {
       cancelled = true;
     };
   }, [docIds, textCache]);
+
+  // Long PDFs: the text after page 60 is stored a moment after the document arrives, so look
+  // again until it is all there (or it stops coming).
+  const readingIds = textCache ? [...textCache.reading].join('\n') : '';
+  useEffect(() => {
+    if (!readingIds) return;
+    const ids = readingIds.split('\n');
+    let cancelled = false;
+    const timer = window.setInterval(() => {
+      void Promise.all(ids.map((id) => getTexts(id).catch(() => undefined))).then((pages) => {
+        if (cancelled) return;
+        const now = Date.now();
+        const docs = new Map(getState().docs.map((d) => [d.id, d]));
+        setTextCache((prev) => {
+          if (!prev) return prev;
+          let texts = prev.texts;
+          ids.forEach((id, i) => {
+            const got = pages[i];
+            if (got && got.length > (texts.get(id)?.length ?? 0)) {
+              if (texts === prev.texts) texts = new Map(texts);
+              texts.set(id, got);
+            }
+          });
+          const reading = new Set([...prev.reading].filter((id) => stillReading(docs.get(id), texts.get(id), now)));
+          return texts === prev.texts && reading.size === prev.reading.size ? prev : { ...prev, texts, reading };
+        });
+      });
+    }, READ_POLL_MS);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [readingIds]);
 
   const { semesterStart, semesterWeeks } = state.settings;
   const modules = activeModules(state);
@@ -132,8 +181,9 @@ export function Search() {
     return (filtersOn ? recent : recent.slice(0, RECENT_LIMIT)).map((doc) => ({ doc, score: 0, matches: [], fieldMatches: [], previewPage: 1 }));
   }, [allDocs, allModules, fModule, fKind, fDate, rangeFrom, rangeTo, texts, deferredQuery, filtersOn]);
 
-  // Still reading page texts (on the first visit, or for documents that just arrived): not "No results" yet.
-  const loading = hasQuery && (!textCache || allDocs.some((d) => !textCache.checked.has(d.id)));
+  // Still reading page texts (on the first visit, for documents that just arrived, or the rest
+  // of a long PDF): not "No results" yet.
+  const loading = hasQuery && (!textCache || textCache.reading.size > 0 || allDocs.some((d) => !textCache.checked.has(d.id)));
   const noResults = hasQuery && !loading && results.length === 0;
   const emptyLibrary = allDocs.length === 0;
   // With filters on, say how many documents match without them.
@@ -187,7 +237,8 @@ export function Search() {
 
   const move = (d: number) => {
     if (!results.length) return;
-    const i = Math.min(results.length - 1, Math.max(0, selIndex + d));
+    // The first arrow press points at the highlighted result (the one Enter opens); later ones move.
+    const i = keyboardActive ? Math.min(results.length - 1, Math.max(0, selIndex + d)) : Math.max(0, selIndex);
     const id = results[i].doc.id;
     setSelectedId(id);
     setKeyboardActive(true);
@@ -226,7 +277,7 @@ export function Search() {
           <li
             key={r.doc.id}
             id={optionId(r.doc.id)}
-            className="search__option"
+            className={`search__option${activeId === optionId(r.doc.id) ? ' search__option--active' : ''}`}
             role="option"
             aria-selected={r === selected}
             onPointerEnter={() => {
@@ -263,6 +314,7 @@ export function Search() {
           type="search"
           role="combobox"
           autoFocus
+          {...ROUTE_FOCUS}
           autoComplete="off"
           spellCheck={false}
           placeholder="Search titles and the text in your files"
