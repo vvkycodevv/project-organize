@@ -25,6 +25,27 @@
   font-size: 24px;
 }
 
+/* Who is signed in, and Sign out: fills the brand bar and sits at its right end (a long email is cut short, never wrapped) */
+.setup__account {
+  flex: 1 1 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  min-width: 0;
+}
+.setup__account-who {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  color: var(--color-text-muted);
+}
+.setup__signout {
+  color: var(--color-text);
+}
+
 /* The card is centred on the whole window (bottom padding mirrors the brand bar). */
 .setup__main {
   flex: 1 0 auto;
@@ -346,5 +367,54 @@
   .setup__mascot {
     right: 16px;
     bottom: 16px;
+  }
+}
+/* Phones: the owl and its bubble don't fit side by side at full size. The owl shrinks to 120px (Setup.tsx)
+   and follows the card in the flow, and the bubble wraps its text to the room left of the owl.
+   Module rows take two lines (name, then code below it), so the name keeps a usable width;
+   the column headings give way to the placeholders "Module name" and "Code (optional)". */
+@media (max-width: 480px) {
+  .setup__main {
+    padding-bottom: 16px;
+  }
+  .setup__cols {
+    display: none;
+  }
+  .setup__row-main {
+    grid-template-columns: 18px minmax(0, 1fr) 24px 28px;
+    grid-template-areas:
+      'handle name swatch remove'
+      '. code . .';
+    row-gap: 8px;
+  }
+  .setup__handle {
+    grid-area: handle;
+  }
+  .setup__row-main > .setup__input {
+    grid-area: name;
+  }
+  .setup__row-main > .setup__code {
+    grid-area: code;
+  }
+  .setup__swatch {
+    grid-area: swatch;
+  }
+  .setup__remove {
+    grid-area: remove;
+  }
+  .setup__mascot {
+    position: static;
+    align-items: center;
+    justify-content: flex-end;
+    margin: 0 16px 16px;
+  }
+  .setup__bubble,
+  .setup--step2 .setup__bubble {
+    flex-shrink: 1;
+    min-width: 0;
+    margin-top: 0;
+  }
+  .setup__bubble .bubble__text {
+    white-space: normal;
   }
 }

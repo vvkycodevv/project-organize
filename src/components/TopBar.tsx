@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
+import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Link, NavLink, useNavigate } from 'react-router';
 import logoMark from '../assets/icons/logo-mark.svg';
 import searchIcon from '../assets/icons/search.svg';
@@ -32,10 +32,14 @@ export function Brand({ to }: { to?: string }) {
   );
 }
 
+/** First letter (or digit) of the first and last word: "Lena Meier" -> "LM", "😀 Lena" -> "L", "(Lena) Meier" -> "LM". */
 function initials(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  if (!parts.length) return 'ME';
-  return (parts[0][0] + (parts.length > 1 ? parts[parts.length - 1][0] : '')).toUpperCase();
+  const firsts = name
+    .split(/\s+/)
+    .map((w) => w.match(/[\p{L}\p{N}]/u)?.[0])
+    .filter((c): c is string => !!c);
+  if (!firsts.length) return 'ME';
+  return (firsts[0] + (firsts.length > 1 ? firsts[firsts.length - 1] : '')).toLocaleUpperCase();
 }
 
 /** Top Bar (76:2626). Current = Dashboard / Timeline / Settings / None. */
@@ -85,7 +89,12 @@ export function TopBar({ current }: { current: TopBarCurrent }) {
   );
 }
 
-/** Avatar with the account menu: who is signed in, Settings, Sign out. */
+/** An email with line-break chances after "." and "@", so a long one wraps between its parts. */
+function breakableEmail(email: string): ReactNode[] {
+  return email.split(/(?<=[.@])/).flatMap((part, i) => (i ? [<wbr key={i} />, part] : [part]));
+}
+
+/** Avatar with the account menu: who is signed in (in full, also in the button's name), Settings, Sign out. */
 function AccountMenu({ name }: { name: string }) {
   const navigate = useNavigate();
   const email = useStore((s) => s.account?.email ?? '');
@@ -94,13 +103,13 @@ function AccountMenu({ name }: { name: string }) {
     <DocMenu
       trigger={short}
       triggerClass="topbar__avatar"
-      triggerLabel={`${short}, account menu${name ? `, ${name}` : ''}`}
+      triggerLabel={[`${short}, account menu`, name, email].filter(Boolean).join(', ')}
       menuLabel="Account"
       align="end"
       header={
         <>
           <span className="docmenu__header-name">{name || 'Signed in'}</span>
-          {email && <span className="docmenu__header-meta">{email}</span>}
+          {email && <span className="docmenu__header-meta">{breakableEmail(email)}</span>}
         </>
       }
       items={[
@@ -119,11 +128,12 @@ function AccountMenu({ name }: { name: string }) {
   );
 }
 
-/** Sign-in and setup screens only show the logo. */
-export function BrandBar() {
+/** Sign-in and setup screens show the logo; setup adds who is signed in (children, after the logo). */
+export function BrandBar({ children }: { children?: ReactNode }) {
   return (
     <header className="topbar topbar--brand">
       <Brand />
+      {children}
     </header>
   );
 }

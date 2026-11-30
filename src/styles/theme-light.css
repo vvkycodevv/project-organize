@@ -23,6 +23,8 @@
   --color-surface-2: #efe5d6;
   --color-border: #e1d4c1;
   --color-border-strong: #c9b89f;
+  --color-field-border: #8f7b62;
+  --color-field-border-hover: #7d6a52;
   --color-text: #2e2822;
   --color-text-muted: #6e6152;
   --color-primary: #c99560;
@@ -74,10 +76,7 @@
 :root[data-theme='light'] .topbar__settings:hover:not(.topbar__settings--on) {
   background: #e7dccb;
 }
-:root[data-theme='light'] .btn--secondary:hover:not(:disabled),
-:root[data-theme='light'] .input:hover:not(:focus):not(.input--invalid),
-:root[data-theme='light'] .mfilter__trigger:not(.mfilter__trigger--open):hover,
-:root[data-theme='light'] .mselect:hover .mselect__face {
+:root[data-theme='light'] .btn--secondary:hover:not(:disabled) {
   border-color: #b3a086;
 }
 :root[data-theme='light'] .btn--ghost:hover:not(:disabled) {

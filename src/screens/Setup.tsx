@@ -1,5 +1,5 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent, type PointerEvent } from 'react';
-import { Navigate, useNavigate } from 'react-router';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type FormEvent, type KeyboardEvent, type PointerEvent } from 'react';
+import { Navigate, useLocation, useNavigate } from 'react-router';
 import { Button } from '../components/Button';
 import { Field, Input } from '../components/Input';
 import { BrandBar } from '../components/TopBar';
@@ -10,6 +10,8 @@ import { usePrefersReducedMotion } from '../lib/usePrefersReducedMotion';
 import { useRouteFocus, useScreenTitle } from '../lib/useScreenFocus';
 import { cleanCode, cycleColor, nextModuleColor, suggestCode } from '../lib/modules';
 import { actions, getState, uid, useStore } from '../state/store';
+import { signOut } from '../state/account';
+import { clearSetupDraft, readSetupDraft, saveSetupDraft, setupDraftOwner, type DraftRow } from '../state/setupDraft';
 import type { Module } from '../state/types';
 import dragHandle from '../assets/icons/setup-drag-handle.svg';
 import './Setup.css';
@@ -22,27 +24,72 @@ export function Setup({ step }: { step: 1 | 2 }) {
   // Setup only runs once; afterwards semester and modules are edited in Settings (browser Back lands on the dashboard).
   const onboarded = useStore((s) => s.onboarded);
   const signedIn = useStore((s) => !!s.account);
+  // Step 2 needs the semester from step 1 (a typed link or a facilitator `to` can open it first).
+  const hasSemester = useStore((s) => !!s.settings.semesterStart);
+  // A new sign-in (in any tab) is a new library: the steps start over instead of showing what was typed for the last one.
+  const library = useStore((s) => s.account?.id ?? '');
   const rootRef = useRef<HTMLDivElement>(null);
   useScreenTitle(`Set up, step ${step} of 2`);
   useRouteFocus(step === 1 ? '/setup' : '/setup/modules', rootRef);
   if (!signedIn) return <Navigate to="/" replace />;
   if (onboarded) return <Navigate to="/dashboard" replace />;
+  if (step === 2 && !hasSemester) return <Navigate to="/setup" replace />;
   return (
-    <div key={step} ref={rootRef} tabIndex={-1} className={`setup setup--step${step}`}>
+    <div key={`${library}:${step}`} ref={rootRef} tabIndex={-1} className={`setup setup--step${step}`}>
       <div className="setup__brand">
-        <BrandBar />
+        <BrandBar>
+          <SetupAccount />
+        </BrandBar>
       </div>
       {step === 1 ? <SemesterStep /> : <ModulesStep />}
     </div>
   );
 }
 
+/** Who is signed in, and a way out: a mistyped email or name is fixed by signing in again. */
+function SetupAccount() {
+  const navigate = useNavigate();
+  const who = useStore((s) => s.account?.email || s.account?.name || '');
+  const out = () => {
+    // Same render for the sign-out and the route change, so no blank frame in between.
+    signOut();
+    navigate('/', { replace: true, flushSync: true });
+  };
+  return (
+    <div className="setup__account">
+      {who && (
+        <span className="setup__account-who" title={who}>
+          <span className="visually-hidden">Signed in as </span>
+          {who}
+        </span>
+      )}
+      <Button variant="ghost" size="sm" className="setup__signout" onClick={out}>
+        Sign out
+      </Button>
+    </div>
+  );
+}
+
+/** Phone widths (the 480px rules in Setup.css): a smaller owl, and module rows on two lines without column headings. */
+const PHONE = '(max-width: 480px)';
+
+function subscribePhone(cb: () => void) {
+  const mq = window.matchMedia(PHONE);
+  mq.addEventListener('change', cb);
+  return () => mq.removeEventListener('change', cb);
+}
+
+function usePhone(): boolean {
+  return useSyncExternalStore(subscribePhone, () => window.matchMedia(PHONE).matches, () => false);
+}
+
 function SetupMascot({ mood, children }: { mood: OwlMood; children: string }) {
   const bubbles = useStore((s) => s.settings.speechBubbles);
+  const phone = usePhone();
   return (
     <div className="setup__mascot">
       {bubbles && <SpeechBubble className="setup__bubble">{children}</SpeechBubble>}
-      <Owl mood={mood} size={190} />
+      <Owl mood={mood} size={phone ? 120 : 190} />
     </div>
   );
 }
@@ -129,8 +176,8 @@ function SemesterStep() {
       semesterStart: parseDisplayDate(values.start)!,
       semesterWeeks: parseWeeks(values.weeks)!,
     });
-    // Onboarding steps replace each other, so browser Back after setup never lands on a finished step.
-    navigate('/setup/modules', { replace: true });
+    // Step 2 gets its own history entry, so browser Back returns here. Finish steps back over it again (see ModulesStep).
+    navigate('/setup/modules', { state: { step1: PAGE_LOAD } satisfies Step2State });
   };
 
   return (
@@ -175,24 +222,24 @@ function SemesterStep() {
 
 // ---------- 2.3 step 2: modules ----------
 
-interface Row {
-  id: string;
-  name: string;
-  code: string;
-  color: string;
-  archived?: boolean;
-}
+type Row = DraftRow;
 
 type RowErrors = Record<string, { name?: string; code?: string }>;
 
-/** Rows survive "Back" within the session (until the stored modules change, e.g. a new demo scenario). */
-let draft: { base: Module[]; rows: Row[] } | null = null;
+/**
+ * Step 1 opens step 2 with this page load's id in the history state. A history entry made by this page
+ * load can be left with history.back() without reloading the page (one made before a reload cannot).
+ */
+const PAGE_LOAD = uid('load');
+type Step2State = { step1: string };
 
 const BLANK_ROWS = 3;
 
+/** Rows typed earlier in this tab (Back, Forward, reload), else blank rows or the stored modules. */
 function initialRows(): Row[] {
+  const saved = readSetupDraft();
+  if (saved) return saved;
   const modules = getState().modules;
-  if (draft && draft.base === modules) return draft.rows;
   if (!modules.length) {
     // Nothing is written in for the student: three blank rows to fill, more via "Add module".
     const rows: Row[] = [];
@@ -233,8 +280,12 @@ type FocusTarget = { id: string; part: 'handle' | 'name' | 'code' } | 'add';
 
 function ModulesStep() {
   const navigate = useNavigate();
+  const location = useLocation();
   const reduced = usePrefersReducedMotion();
+  const phone = usePhone();
   const hintId = useId();
+  // The library these rows are typed for, fixed when the step opens (see saveSetupDraft).
+  const [draftOwner] = useState(setupDraftOwner);
   const [rows, setRows] = useState<Row[]>(initialRows);
   const [tried, setTried] = useState(false);
   const [dragId, setDragId] = useState<string | null>(null);
@@ -244,7 +295,10 @@ function ModulesStep() {
   const addRef = useRef<HTMLButtonElement>(null);
   const rowEls = useRef(new Map<string, HTMLLIElement>());
   const partEls = useRef(new Map<string, HTMLElement>());
-  const drag = useRef<{ id: string; pointerId: number } | null>(null);
+  /** The row being dragged with the pointer, and how to end that drag. */
+  const drag = useRef<{ id: string; pointerId: number; stop: () => void } | null>(null);
+  const rowsRef = useRef(rows);
+  const finishing = useRef(false);
   const tops = useRef(new Map<string, number>());
   const lastOrder = useRef('');
   /** Element to focus after the next render (new row, moved row, removed row). */
@@ -252,6 +306,17 @@ function ModulesStep() {
 
   const check = useMemo(() => checkRows(rows), [rows]);
   const order = rows.map((r) => r.id).join('|');
+  /** Set when step 1 opened this step: its entry is the one before this one in the history. */
+  const step1 = (location.state as Partial<Step2State> | null)?.step1;
+
+  // Typed rows are kept for this tab, so browser Back and Forward or a reload don't lose them.
+  useEffect(() => {
+    rowsRef.current = rows;
+    if (!finishing.current) saveSetupDraft(rows, draftOwner);
+  }, [rows, draftOwner]);
+
+  // A drag still running when the step closes (sign-out, another tab) stops listening.
+  useEffect(() => () => drag.current?.stop(), []);
 
   const partRef = (id: string, part: string) => (el: HTMLElement | null) => {
     if (el) partEls.current.set(`${id}:${part}`, el);
@@ -276,6 +341,19 @@ function ModulesStep() {
     });
     tops.current = next;
   });
+
+  // Moving a row down re-inserts its element, which drops the handle's pointer capture: take it back,
+  // so the grabbing cursor stays and touch drags keep their target.
+  useLayoutEffect(() => {
+    const d = drag.current;
+    const handle = d && partEls.current.get(`${d.id}:handle`);
+    if (!d || !handle || handle.hasPointerCapture(d.pointerId)) return;
+    try {
+      handle.setPointerCapture(d.pointerId);
+    } catch {
+      // The pointer is already up; the window listeners end the drag.
+    }
+  }, [order]);
 
   const focusTarget = (t: FocusTarget) => {
     if (t === 'add') addRef.current?.focus();
@@ -331,43 +409,69 @@ function ModulesStep() {
     setAnnounce(`${rowLabel(r, i)} moved to position ${to + 1} of ${rows.length}.`);
   };
 
-  // Pointer reorder: the row follows the pointer slot by slot
+  // Pointer reorder: the row follows the pointer slot by slot. The window listens, not the handle:
+  // the pointer leaves the narrow handle column, and a reorder can drop the handle's pointer capture.
   const startDrag = (e: PointerEvent<HTMLButtonElement>, id: string) => {
-    if (e.button !== 0) return;
+    if (e.button !== 0 || drag.current) return;
     e.preventDefault();
     e.currentTarget.focus();
-    e.currentTarget.setPointerCapture(e.pointerId);
-    drag.current = { id, pointerId: e.pointerId };
+    const pointerId = e.pointerId;
+    try {
+      e.currentTarget.setPointerCapture(pointerId);
+    } catch {
+      // Capture is only a nicety here
+    }
+    let at = rowsRef.current.findIndex((r) => r.id === id);
+    const move = (ev: globalThis.PointerEvent) => {
+      if (ev.pointerId !== pointerId) return;
+      // The button came up somewhere the page didn't hear it
+      if (ev.pointerType === 'mouse' && !(ev.buttons & 1)) return end(ev);
+      const list = listRef.current;
+      if (!list) return;
+      const y = ev.clientY - list.getBoundingClientRect().top;
+      let to = 0;
+      rowEls.current.forEach((el, rid) => {
+        if (rid !== id && y > el.offsetTop + el.offsetHeight / 2) to++;
+      });
+      at = to;
+      moveTo(id, to);
+    };
+    const end = (ev: Event) => {
+      if (ev instanceof globalThis.PointerEvent && ev.pointerId !== pointerId) return;
+      stop();
+      setDragId(null);
+      const all = rowsRef.current;
+      const row = all.find((r) => r.id === id);
+      if (row && at >= 0) setAnnounce(`${rowLabel(row, at)} is at position ${at + 1} of ${all.length}.`);
+    };
+    const stop = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', end);
+      window.removeEventListener('pointercancel', end);
+      window.removeEventListener('blur', end);
+      drag.current = null;
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', end);
+    window.addEventListener('pointercancel', end);
+    window.addEventListener('blur', end);
+    drag.current = { id, pointerId, stop };
     setDragId(id);
   };
-  const moveDrag = (e: PointerEvent<HTMLButtonElement>) => {
-    const d = drag.current;
-    const list = listRef.current;
-    if (!d || d.pointerId !== e.pointerId || !list) return;
-    const y = e.clientY - list.getBoundingClientRect().top;
-    let to = 0;
-    rowEls.current.forEach((el, id) => {
-      if (id !== d.id && y > el.offsetTop + el.offsetHeight / 2) to++;
-    });
-    moveTo(d.id, to);
-  };
-  const endDrag = (e: PointerEvent<HTMLButtonElement>) => {
-    const d = drag.current;
-    if (!d || d.pointerId !== e.pointerId) return;
-    drag.current = null;
-    setDragId(null);
-    const i = rows.findIndex((r) => r.id === d.id);
-    if (i >= 0) setAnnounce(`${rowLabel(rows[i], i)} is at position ${i + 1} of ${rows.length}.`);
-  };
 
-  // "Back" returns to the step 1 entry when we came from it, so it doesn't stack history entries
-  // (each would be one more dead browser Back press after Finish, as /setup then redirects).
+  // "Back" goes back in the history when step 1 opened this step, so Back and Continue don't stack entries.
   const back = () => {
-    draft = { base: getState().modules, rows };
-    navigate('/setup', { replace: true });
+    if (step1) navigate(-1);
+    else navigate('/setup', { replace: true });
   };
 
   const finish = () => {
+    if (finishing.current) return;
+    // Step 1 was skipped (typed link) or another tab started a new library: the semester comes first.
+    if (!getState().settings.semesterStart) {
+      navigate('/setup', { replace: true });
+      return;
+    }
     setTried(true);
     if (check.empty) {
       focusTarget(rows[0] ? { id: rows[0].id, part: 'name' } : 'add');
@@ -378,9 +482,23 @@ function ModulesStep() {
       focusTarget({ id: bad.id, part: check.errors[bad.id].name ? 'name' : 'code' });
       return;
     }
-    draft = null;
-    actions.completeSetup({}, check.modules);
-    navigate('/dashboard', { replace: true, flushSync: true });
+    finishing.current = true;
+    clearSetupDraft();
+    const modules = check.modules;
+    let timer = 0;
+    const complete = () => {
+      window.removeEventListener('popstate', complete);
+      window.clearTimeout(timer);
+      actions.completeSetup({}, modules);
+      navigate('/dashboard', { replace: true, flushSync: true });
+    };
+    if (step1 === PAGE_LOAD) {
+      // Step back to step 1's entry and put the dashboard there: browser Back after setup then leaves
+      // onboarding, instead of landing on a finished step that only redirects again.
+      window.addEventListener('popstate', complete);
+      timer = window.setTimeout(complete, 1000);
+      navigate(-1);
+    } else complete();
   };
 
   return (
@@ -419,9 +537,6 @@ function ModulesStep() {
                       aria-label={`Move ${label}, position ${i + 1} of ${rows.length}`}
                       aria-describedby={hintId}
                       onPointerDown={(e) => startDrag(e, r.id)}
-                      onPointerMove={moveDrag}
-                      onPointerUp={endDrag}
-                      onPointerCancel={endDrag}
                       onKeyDown={(e) => onHandleKey(e, i)}
                     >
                       <img src={dragHandle} alt="" width={18} height={18} draggable={false} />
@@ -445,7 +560,7 @@ function ModulesStep() {
                       aria-label={`Module ${i + 1} code (optional)`}
                       invalid={!!codeErr}
                       aria-describedby={codeErr ? msgId : undefined}
-                      placeholder={check.suggested[r.id] ?? 'Code'}
+                      placeholder={check.suggested[r.id] ?? (phone ? 'Code (optional)' : 'Code')}
                       autoComplete="off"
                       spellCheck={false}
                     />

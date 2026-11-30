@@ -8,18 +8,47 @@
  * A sign-in lasts until the browser is closed (all tabs share it); the next visit starts at sign-in again.
  */
 import { loadScenario } from './demo';
-import { getState, setSession, setState } from './store';
+import { clearSetupDraft } from './setupDraft';
+import { setSession, setState, uid } from './store';
 import { resetSorting } from './sorting';
+import type { Account } from './types';
 import { setUi } from './ui';
 
-/** "lena.meier@stud.hslu.ch" -> "Lena Meier", "mueller2@x.ch" -> "Mueller", "12345" -> "" (no name). */
+/** Name particles that stay lower case inside a name ("Anna von der Mühle"). */
+const PARTICLES = new Set(['von', 'van', 'vom', 'zu', 'zum', 'zur', 'de', 'der', 'den', 'del', 'della', 'di', 'da', 'das', 'dos', 'du', 'la', 'le', 'ten', 'ter']);
+
+/** "jean-luc" -> "Jean-Luc", "o'brien" -> "O'Brien". */
+function capitalise(word: string): string {
+  return word
+    .toLocaleLowerCase()
+    .split(/(['’-])/)
+    .map((part) => {
+      const [first = '', ...rest] = part;
+      return first.toLocaleUpperCase() + rest.join('');
+    })
+    .join('');
+}
+
+/**
+ * "lena.meier@stud.hslu.ch" -> "Lena Meier", "lena.meier+uni@x.ch" -> "Lena Meier",
+ * "jean-luc.picard@x.ch" -> "Jean-Luc Picard", "o'brien@x.ch" -> "O'Brien",
+ * "anna_maria.von.der.mühle@x.ch" -> "Anna Maria von der Mühle", "mueller2@x.ch" -> "Mueller", "12345" -> "" (no name).
+ */
 export function nameFromEmail(email: string): string {
-  const local = email.trim().split('@')[0] ?? '';
-  return local
-    .split(/[._\s-]+/)
-    .map((p) => p.replace(/[^a-zA-ZÀ-ž]/g, ''))
-    .filter(Boolean)
-    .map((p) => p[0].toUpperCase() + p.slice(1).toLowerCase())
+  // "+tag" is a sub-address, not part of the name
+  const local = (email.trim().split('@')[0] ?? '').split('+')[0];
+  // Dots and underscores separate names, so a hyphen joins one ("jean-luc.picard"); without them it separates ("lena-meier").
+  const words = local
+    .split(/[._\s]/.test(local) ? /[._\s]+/ : /[\s-]+/)
+    .map((w) =>
+      w
+        .replace(/[^\p{L}\p{M}'’-]/gu, '')
+        .replace(/^['’-]+|['’-]+$/g, '')
+        .replace(/(['’-])['’-]+/g, '$1'),
+    )
+    .filter(Boolean);
+  return words
+    .map((w, i) => (i > 0 && i < words.length - 1 && PARTICLES.has(w.toLocaleLowerCase()) ? w.toLocaleLowerCase() : capitalise(w)))
     .join(' ');
 }
 
@@ -27,15 +56,23 @@ export function markSession() {
   setSession(true);
 }
 
-/** New empty library with blank onboarding (nothing written in). Keeps display preferences. */
+/**
+ * The account for a new sign-in. Its id is new every time, even for the same email, so whatever was
+ * kept for the previous library (the setup draft) is never shown in the next one, in any tab.
+ */
+export function newAccount(name: string, email: string): Account {
+  return { name, email, id: uid('acct') };
+}
+
+/** New empty library with blank onboarding (nothing written in). Keeps display preferences (loadScenario does). */
 async function startFresh(name: string, email: string) {
-  const { appearance, speechBubbles, cornerOwl } = getState().settings;
+  clearSetupDraft();
   await loadScenario('fresh');
   setState((s) => ({
     ...s,
-    account: { name, email },
+    account: newAccount(name, email),
     // Real date for real testers; only the facilitator deep links pin the Figma demo date.
-    settings: { ...s.settings, appearance, speechBubbles, cornerOwl, userName: name, demoToday: undefined },
+    settings: { ...s.settings, userName: name, demoToday: undefined },
   }));
   markSession();
   resetSorting();
@@ -51,6 +88,7 @@ export function signUp(name: string, email: string) {
 }
 
 export function signOut() {
+  clearSetupDraft();
   setSession(false);
   setState((s) => ({ ...s, account: undefined }));
   resetSorting();

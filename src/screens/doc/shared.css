@@ -99,7 +99,7 @@
   filter: brightness(0.5) saturate(1.4);
 }
 
-/* Static header above the items (account menu: who is signed in) */
+/* Static header above the items (account menu: who is signed in). Long names and emails wrap, never cut off. */
 .docmenu__header {
   display: flex;
   flex-direction: column;
@@ -111,9 +111,7 @@
 }
 .docmenu__header-name,
 .docmenu__header-meta {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 .docmenu__header-name {
   font-size: 14px;

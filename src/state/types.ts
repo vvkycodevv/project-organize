@@ -85,6 +85,8 @@ export interface Settings {
 export interface Account {
   name: string;
   email: string;
+  /** New for every sign-in, which also starts a new library (unset in libraries saved before it existed). */
+  id?: string;
 }
 
 export interface AppState {
