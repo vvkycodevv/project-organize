@@ -340,7 +340,6 @@ export function decide(file: File, ex: Extracted, ctx: SortContext): SortDecisio
   return { module: confident ? best!.m.code : null, guesses, date, dateSource, title, reason, firstText };
 }
 
-export function kindLabel(kind: FileKind, ex?: Extracted): string {
-  if (kind === 'PDF' && ex && !ex.pages.some((p) => p.trim())) return 'Scanned PDF';
+export function kindLabel(kind: FileKind): string {
   return { PDF: 'PDF', MD: 'Markdown', DOCX: 'Word document', PPTX: 'Slides' }[kind];
 }

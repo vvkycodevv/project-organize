@@ -34,19 +34,3 @@
   border-color: var(--color-primary);
   color: var(--color-on-primary);
 }
-.chip--button {
-  cursor: pointer;
-  transition:
-    border-color 120ms var(--ease-out),
-    background-color 120ms var(--ease-out);
-}
-.chip--button:hover:not(.chip--selected) {
-  border-color: var(--color-border-strong);
-  background: #4d443a;
-}
-
-.module-dot {
-  display: inline-block;
-  border-radius: 50%;
-  flex-shrink: 0;
-}

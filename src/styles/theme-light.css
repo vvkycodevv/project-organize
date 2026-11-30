@@ -74,7 +74,6 @@
  * light theme is self-contained; these only apply in light mode.
  */
 :root[data-theme='light'] .btn--secondary:hover:not(:disabled),
-:root[data-theme='light'] .chip--button:hover:not(.chip--selected),
 :root[data-theme='light'] .topbar__settings:hover:not(.topbar__settings--on) {
   background: #e7dccb;
 }

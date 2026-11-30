@@ -112,14 +112,14 @@ export async function eatFiles(files: File[]) {
   const had = result.duplicates.length;
   // The owl says what really happened: it never claims "All sorted" when a file was skipped.
   if (waiting && !filed) overrideOwl('confused', waiting === 1 ? 'Not sure where this one goes.\nHelp me out?' : 'Not sure where these go.\nHelp me out?');
-  else if (waiting) overrideOwl('sorted', `Yum. ${plural(waiting, 'file')} still need${waiting === 1 ? 's' : ''} you`);
+  else if (waiting) overrideOwl('sorted', `Yum. ${plural(waiting, 'file')} still need${waiting === 1 ? 's' : ''} you.`);
   else if (skipped && !filed && !parked) overrideOwl('confused', skipped === 1 ? "Hmm, I can't read that one" : `Hmm, I couldn't read those ${skipped} files`);
-  else if (skipped) overrideOwl('sorted', `Filed ${filed + parked}. I couldn't read ${skipped}`);
+  else if (skipped) overrideOwl('sorted', `Filed ${filed + parked}. I couldn't read ${skipped}.`);
   else if (had && !filed && !parked) overrideOwl('idle', had === 1 ? 'I already have that one' : 'I already have those');
-  else if (had) overrideOwl('sorted', `Filed ${filed + parked}. I already had ${had}`);
+  else if (had) overrideOwl('sorted', `Filed ${filed + parked}. I already had ${had}.`);
   else if (parked && !filed) overrideOwl('sorted', `Filed ${parked === 1 ? 'it' : 'them'} in Unsorted for now`);
-  else if (parked) overrideOwl('sorted', `Yum. ${parked} went to Unsorted`);
-  else overrideOwl('sorted', 'Yum. All sorted');
+  else if (parked) overrideOwl('sorted', `Yum. ${parked} went to Unsorted.`);
+  else overrideOwl('sorted', 'Yum. All sorted.');
   return result;
 }
 
@@ -144,6 +144,3 @@ export function handleWindowDrop(files: File[]) {
   void eatFiles(files);
 }
 
-export function isEating() {
-  return (busy && !!mealToken && isCurrent(mealToken)) || getUi().overlay === 'eating';
-}

@@ -465,7 +465,7 @@ function StorageCard({ settings }: { settings: AppSettings }) {
     setCopying(null);
     await disconnectLibrary();
     actions.updateSettings({ libraryLabel: DEFAULT_SETTINGS.libraryLabel });
-    showToast({ text: 'Files are no longer saved to the folder. Files already there stay' }, 4500);
+    showToast({ text: 'Files are no longer saved to the folder. Files already there stay.' }, 4500);
   };
   const allow = async () => {
     if (await allowLibraryAgain()) {
@@ -637,7 +637,7 @@ function OwlCard({ settings }: { settings: AppSettings }) {
       />
       <SettingRow
         title="Corner owl"
-        sub="Drop files on the owl from any screen"
+        sub="Drop files on the owl from most screens"
         value={settings.cornerOwl ? 'show' : 'hide'}
         onChange={(v) => actions.updateSettings({ cornerOwl: v === 'show' })}
         options={[

@@ -328,10 +328,6 @@ export function docById(s: AppState, id: string | undefined): Doc | undefined {
   return id ? s.docs.find((d) => d.id === id) : undefined;
 }
 
-export function byDateDesc(a: Doc, b: Doc): number {
-  return b.date.localeCompare(a.date) || b.addedAt - a.addedAt || a.title.localeCompare(b.title);
-}
-
 export function byAddedDesc(a: Doc, b: Doc): number {
   return b.addedAt - a.addedAt || b.date.localeCompare(a.date);
 }
@@ -376,10 +372,6 @@ export const actions = {
 
   updateSettings(patch: Partial<Settings>) {
     setState((s) => ({ ...s, settings: { ...s.settings, ...patch } }));
-  },
-
-  setModules(modules: Module[]) {
-    setState((s) => ({ ...s, modules }));
   },
 
   addModule(m: Module) {

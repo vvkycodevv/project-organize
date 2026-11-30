@@ -74,10 +74,10 @@ function DetailsBody({ doc, state }: { doc: Doc; state: AppState }) {
 
   const isoDate = parseDisplayDate(dateText);
   const errors = {
-    title: title.trim() ? null : 'Give the document a title',
-    module: canFileIn(state, module, doc.module) ? null : 'Pick a module',
+    title: title.trim() ? null : 'Give the document a title.',
+    module: canFileIn(state, module, doc.module) ? null : 'Pick a module.',
     date: isoDate ? null : dateError(dateText),
-    fileName: cleanFileName(fileName) ? null : 'The file needs a name',
+    fileName: cleanFileName(fileName) ? null : 'The file needs a name.',
   };
   const hasErrors = Object.values(errors).some(Boolean);
   const err = (k: keyof typeof errors) => (showErrors ? errors[k] : null);
@@ -107,7 +107,7 @@ function DetailsBody({ doc, state }: { doc: Doc; state: AppState }) {
     actions.updateDoc(doc.id, { title: title.trim(), module, date: isoDate, fileName: name, confirmed: true, ...(module !== doc.module ? { reason: '' } : {}) });
     const updated = docById(getState(), doc.id);
     if (updated) void writeToLibrary(updated);
-    showToast({ text: `Saved to ${module} · ${fmtDate(isoDate)}` }, 4000);
+    showToast({ text: `Saved to ${module} > ${fmtDate(isoDate)} > ${title.trim()}` }, 4000);
     // Back to the viewer it was opened from (keeps its page / notes panel), so "< Back" there
     // does not lead into this form again; otherwise the viewer replaces the form in history.
     if (routeState?.fromViewer === doc.id) navigate(-1);

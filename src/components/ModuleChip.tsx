@@ -1,4 +1,3 @@
-import type { ButtonHTMLAttributes } from 'react';
 import './ModuleChip.css';
 
 type ChipProps = {
@@ -24,14 +23,6 @@ export function ModuleChip({ code, label, color, selected, className }: ChipProp
   );
 }
 
-export function ModuleChipButton({ code, label, color, selected, className, ...rest }: ChipProps & ButtonHTMLAttributes<HTMLButtonElement>) {
-  return (
-    <button type="button" className={`${chipClass(selected, className)} chip--button`} aria-pressed={selected} {...rest}>
-      <ChipInner code={code} label={label} color={color} />
-    </button>
-  );
-}
-
 function chipClass(selected?: boolean, className?: string) {
   return `chip${selected ? ' chip--selected' : ''}${className ? ` ${className}` : ''}`;
 }
@@ -46,6 +37,3 @@ function ChipInner({ code, label, color }: Pick<ChipProps, 'code' | 'label' | 'c
   );
 }
 
-export function ModuleDot({ color, size = 10 }: { color: string; size?: number }) {
-  return <span className="module-dot" style={{ background: color, width: size, height: size }} aria-hidden="true" />;
-}

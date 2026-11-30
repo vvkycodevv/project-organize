@@ -6,7 +6,7 @@ import { DocumentCard, TypeThumb } from '../components/DocumentCard';
 import { ModuleFilter } from '../components/ModuleFilter';
 import { Owl } from '../components/Owl/Owl';
 import { dayOfWeek, fmtDate, plural, semesterStatus, semesterWeek, weekRange } from '../lib/dates';
-import { activeModules, filedDocs, unsortedDocs, useAppState, useToday } from '../state/store';
+import { unsortedDocs, useAppState, useToday } from '../state/store';
 import type { Doc } from '../state/types';
 import { setUi, useUi } from '../state/ui';
 import './Timeline.css';
@@ -59,11 +59,15 @@ export function Timeline({ active, onPickFiles }: { active: boolean; onPickFiles
   const location = useLocation();
   const navigate = useNavigate();
   const { semesterStart, semesterWeeks: weeks, semesterName } = state.settings;
-  const modules = activeModules(state);
-  const filter = modules.some((m) => m.code === ui.moduleFilter) ? ui.moduleFilter : 'all';
+  const { docs: allDocs, modules: allModules } = state;
   // Archived modules are hidden here (and from the filter), so the counts add up.
-  const activeCodes = new Set(modules.map((m) => m.code));
-  const all = filedDocs(state).filter((d) => activeCodes.has(d.module!));
+  // Memoised on the stored arrays, so the week maps below are only rebuilt when documents or modules change.
+  const modules = useMemo(() => allModules.filter((m) => !m.archived), [allModules]);
+  const filter = modules.some((m) => m.code === ui.moduleFilter) ? ui.moduleFilter : 'all';
+  const all = useMemo(() => {
+    const activeCodes = new Set(modules.map((m) => m.code));
+    return allDocs.filter((d) => d.module && activeCodes.has(d.module));
+  }, [allDocs, modules]);
   const waiting = unsortedDocs(state).length;
   const toFolder = state.settings.unplaceable === 'folder';
   const thisWeek = semesterStart ? semesterWeek(today, semesterStart) : 1;
@@ -79,8 +83,7 @@ export function Timeline({ active, onPickFiles }: { active: boolean; onPickFiles
       else map.set(w, [...(map.get(w) ?? []), d]);
     }
     return { byWeek: map, outside: out.sort((a, b) => a.date.localeCompare(b.date)) };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [all.length, state.docs, weeks, semesterStart, modules]);
+  }, [all, weeks, semesterStart]);
 
   const cols = useMemo<WeekCol[]>(() => {
     const keep = (d: Doc) => filter === 'all' || d.module === filter;
@@ -505,11 +508,11 @@ function TimelineArea({
               <p className="tl__empty-text">
                 {waiting === 1
                   ? toFolder
-                    ? '1 file is in Unsorted. Give it a module in Sort Review and it lands on its week'
-                    : '1 file is waiting in Sort Review. Give it a module and it lands on its week'
+                    ? '1 file is in Unsorted. Give it a module in Sort Review and it lands on its week.'
+                    : '1 file is waiting in Sort Review. Give it a module and it lands on its week.'
                   : toFolder
-                    ? `${waiting} files are in Unsorted. Give them a module in Sort Review and they land on their week`
-                    : `${waiting} files are waiting in Sort Review. Give them a module and they land on their week`}
+                    ? `${waiting} files are in Unsorted. Give them a module in Sort Review and they land on their week.`
+                    : `${waiting} files are waiting in Sort Review. Give them a module and they land on their week.`}
               </p>
               <div className="tl__empty-actions">
                 <ButtonLink to="/review" variant="primary" tabIndex={interactive ? 0 : -1}>

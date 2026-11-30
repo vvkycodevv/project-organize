@@ -102,7 +102,6 @@ ol {
   .dash__module-dot,
   .docmenu__dot,
   .mfilter__dot,
-  .module-dot,
   .module-view__dot,
   .mselect__dot,
   .settings__dot {
@@ -136,40 +135,6 @@ ol {
   clip: rect(0, 0, 0, 0);
   white-space: nowrap;
   border: 0;
-}
-
-/* ---------- Type styles used across the Figma screens ---------- */
-.t-display,
-.t-h1,
-.t-h2,
-.t-h3 {
-  font-family: var(--font-display);
-  font-weight: 600;
-  font-variation-settings: 'SOFT' 0, 'WONK' 1;
-  color: var(--color-text);
-}
-.t-display {
-  font-size: 44px;
-}
-.t-h1 {
-  font-size: 28px;
-}
-.t-h2 {
-  font-size: 20px;
-}
-.t-h3 {
-  font-size: 24px;
-}
-.t-body {
-  font-size: 14px;
-}
-.t-muted {
-  color: var(--color-text-muted);
-}
-.t-mono {
-  font-family: var(--font-mono);
-  font-weight: 600;
-  font-variation-settings: normal;
 }
 
 @media (prefers-reduced-motion: reduce) {

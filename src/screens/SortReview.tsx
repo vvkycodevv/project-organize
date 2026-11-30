@@ -49,10 +49,10 @@ function reviewOrder(jobs: SortJob[]) {
 /** A date is needed once the row has a module (suggested rows always have one). */
 function dateError(draft: Draft): string | null {
   const text = draft.date.trim();
-  if (!text) return draft.module ? 'Add a date as DD/MM/YYYY' : null;
+  if (!text) return draft.module ? 'Add a date as dd/mm/yyyy.' : null;
   // A date in the right shape that can't be (31/02/2026, 10/11/0026) says what to fix.
   const { error } = readDate(text);
-  return error === DATE_FORMAT_HINT ? 'Use DD/MM/YYYY' : error;
+  return error === DATE_FORMAT_HINT ? 'Use the format dd/mm/yyyy.' : error;
 }
 
 type Missing = 'module' | 'date' | 'both';
@@ -423,7 +423,7 @@ function ReviewRow({ doc, draft, modules, selected, previewed, unsorted, suggest
         <Input
           id={dateId(doc.id)}
           value={draft.date}
-          placeholder="DD/MM/YYYY"
+          placeholder="dd/mm/yyyy"
           inputMode="numeric"
           autoComplete="off"
           aria-label={`Date for ${doc.fileName}`}
@@ -489,7 +489,7 @@ function FilingPreview({ state, docs, draftOf }: { state: AppState; docs: Doc[];
               <span className="sort-review__path-sep" aria-hidden="true">
                 {'>'}
               </span>
-              <span className={`sort-review__path-date${iso ? '' : ' sort-review__path-date--missing'}`}>{iso ? fmtDate(iso) : 'DD/MM/YYYY'}</span>
+              <span className={`sort-review__path-date${iso ? '' : ' sort-review__path-date--missing'}`}>{iso ? fmtDate(iso) : 'dd/mm/yyyy'}</span>
               <span className="sort-review__path-sep" aria-hidden="true">
                 {'>'}
               </span>
@@ -608,7 +608,7 @@ function AllClear({ focusHeading = false }: { focusHeading?: boolean }) {
         </h2>
         <p className="sort-review__clear-text">Every file found its module, and any I can't place will wait here</p>
         <ButtonLink variant="secondary" to="/dashboard">
-          Back to dashboard
+          Go to dashboard
         </ButtonLink>
       </div>
     </div>
