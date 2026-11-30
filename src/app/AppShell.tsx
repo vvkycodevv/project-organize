@@ -2,13 +2,25 @@ import { useEffect, useRef, useState } from 'react';
 import { Navigate, Outlet, useLocation, useNavigate } from 'react-router';
 import { TopBar, type TopBarCurrent } from '../components/TopBar';
 import { APP_NAME } from '../config';
-import { actions, docById, findModule, getState, useStore } from '../state/store';
+import { actions, docById, findModule, useAppState, useStore } from '../state/store';
+import type { AppState } from '../state/types';
 import { clearOwlOverride, hideToast, pauseToast, resumeToast, useUi, type Toast } from '../state/ui';
 import { CornerOwl } from './CornerOwl';
 import { DropOverlay } from './DropOverlay';
 import { useRouteFocus } from '../lib/useScreenFocus';
 import './AppShell.css';
 import { Icon } from '../components/Icon';
+
+/**
+ * The router matches paths in any case ("#/Timeline" opens the Timeline). The shell's own checks, and the
+ * address bar, use the routes' lower-case spelling. Module codes and document ids stay as typed (they are data).
+ */
+function canonicalPath(path: string): string {
+  const parts = path.split('/');
+  parts[1] = parts[1].toLowerCase();
+  if (parts[1] === 'doc' && parts.length === 4) parts[3] = parts[3].toLowerCase();
+  return parts.join('/');
+}
 
 function currentFor(path: string): TopBarCurrent {
   if (path.startsWith('/dashboard')) return 'dashboard';
@@ -26,8 +38,7 @@ function pageKey(path: string): string {
 }
 
 /** Window title per screen, so screen readers and the tab strip say where you are. */
-function titleFor(path: string): string {
-  const s = getState();
+function titleFor(path: string, s: AppState): string {
   const [, a, b, c] = path.split('/');
   let t = '';
   if (a === 'dashboard') t = 'Dashboard';
@@ -44,10 +55,23 @@ function titleFor(path: string): string {
   return t ? `${t} · ${APP_NAME}` : APP_NAME;
 }
 
+/** Keeps the window title in step with the screen and with the library (a rename or delete in another tab). */
+function WindowTitle({ path }: { path: string }) {
+  const title = titleFor(path, useAppState());
+  useEffect(() => {
+    document.title = title;
+  }, [title]);
+  return null;
+}
+
 export function AppShell() {
   const onboarded = useStore((s) => s.onboarded);
   const signedIn = useStore((s) => !!s.account);
-  const { pathname } = useLocation();
+  // A new library (a sign-in or demo link in another tab) is a new page, even on the same screen: an open
+  // composer or Drop page list from the previous library does not stay.
+  const library = useStore((s) => s.libraryId);
+  const { pathname: typed, search, hash, state: routeState } = useLocation();
+  const pathname = canonicalPath(typed);
   const mainRef = useRef<HTMLElement>(null);
   useRouteFocus(pathname, mainRef);
   // The page dissolve explains a change of screen, so the first screen after a load appears at once.
@@ -57,7 +81,6 @@ export function AppShell() {
 
   useEffect(() => {
     mainRef.current?.scrollTo({ top: 0 });
-    document.title = titleFor(pathname);
     clearOwlOverride();
     // New-file highlights (2.5c) end once the student leaves the main views and the drop flow.
     if (!/^\/(dashboard|timeline|review|drop)(\/|$)/.test(pathname)) actions.clearNewFlags();
@@ -68,6 +91,8 @@ export function AppShell() {
 
   return (
     <div className="shell">
+      {/* The screen shows at once; only the address bar changes to the routes' spelling. */}
+      {typed !== pathname && <Navigate to={{ pathname, search, hash }} state={routeState} replace />}
       <a
         href="#main"
         className="skip-link"
@@ -79,9 +104,10 @@ export function AppShell() {
       >
         Skip to content
       </a>
+      <WindowTitle path={pathname} />
       <TopBar current={currentFor(pathname)} />
       <main id="main" ref={mainRef} className="shell__main" tabIndex={-1}>
-        <div key={pageKey(pathname)} className={`page-dissolve${navigated ? ' page-dissolve--in' : ''}`}>
+        <div key={`${library}:${pageKey(pathname)}`} className={`page-dissolve${navigated ? ' page-dissolve--in' : ''}`}>
           <Outlet />
         </div>
       </main>

@@ -23,8 +23,8 @@ The auditors returned 72 findings. None was refuted. The verifiers re-rated 7 se
 > - **Other:** the Timeline "Today" pill no longer overlaps this week's tiles.
 >
 > **Sign-in screen, 30/11/2026.** The prototype start page and 2.1 Welcome are replaced by Sign in / Create account (`src/screens/Auth.tsx`).
-> - **D2 fixed:** `#/` no longer replaces a library on one click. Sign in keeps the library already in the browser; only Create account starts a new one, which is what it says.
-> - **I1 partly fixed:** "Open an existing library" and "Reset demo" are gone. Setup still pre-fills the demo modules.
+> - **D2 changed by design:** `#/` no longer offers demo buttons that load a library on one click. Every sign-in, with Sign in or Create account, starts a new, empty library and onboarding, and the screen says so ("Each sign-in starts with an empty library."). This is the real first run for each tester in a user test (see README, Signing in). After Sign out the library stays in the browser until the next sign-in or demo link replaces it.
+> - **I1 partly fixed:** "Open an existing library" and "Reset demo" are gone. Setup starts with blank fields and three empty module rows; nothing is written in for the student. The sample library is only loaded by the facilitator demo links (`#/demo/...`).
 > - Line references to `Launcher.tsx` and `Welcome.tsx` below point at files that no longer exist.
 
 ## Audit health score

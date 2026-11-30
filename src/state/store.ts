@@ -3,7 +3,7 @@
  * File bytes and extracted text live in IndexedDB (see lib/fileStore.ts).
  */
 import { useRef, useSyncExternalStore } from 'react';
-import type { AppState, Doc, Module, Note, Settings } from './types';
+import type { Account, AppState, Doc, Module, Note, Settings } from './types';
 import { semesterWeek, todayISO, weekStart } from '../lib/dates';
 import { deleteDocData } from '../lib/fileStore';
 import { removeFromLibrary, writeToLibrary } from '../lib/library';
@@ -60,23 +60,28 @@ export function emptyState(): AppState {
   return { version: 1, libraryId: uid('lib'), onboarded: false, settings: { ...DEFAULT_SETTINGS }, modules: [], docs: [] };
 }
 
-/** Saved JSON to state, as stored (the "· new" flags included). */
+function isAccount(a: unknown): a is Account {
+  const o = a as Partial<Account> | null;
+  return !!o && typeof o === 'object' && typeof o.name === 'string' && typeof o.email === 'string';
+}
+
+/** Saved JSON to state, as stored (the "· new" flags included). Anything else under the key reads as no library. */
 function parse(raw: string | null): AppState {
   try {
     if (!raw) return emptyState();
     // `writes` was an earlier form of `seen`: drop it.
     const { writes, ...parsed } = JSON.parse(raw) as AppState & { writes?: unknown };
     void writes;
-    if (parsed.version !== 1) return emptyState();
+    if (parsed.version !== 1 || !Array.isArray(parsed.docs) || !Array.isArray(parsed.modules)) return emptyState();
     const saved = typeof parsed.libraryId === 'string';
-    const settings = { ...DEFAULT_SETTINGS, ...parsed.settings };
+    const settings = { ...DEFAULT_SETTINGS, ...(typeof parsed.settings === 'object' ? parsed.settings : {}) };
     // Saves from before library ids stored Dark whether or not anyone chose it (it was the default then).
     if (!saved && settings.appearance === 'dark') settings.appearance = 'system';
     return {
       ...parsed,
       // Libraries saved before ids existed get the same fixed id in every tab.
       libraryId: saved ? parsed.libraryId : 'lib_saved',
-      account: hasSession() ? parsed.account : undefined,
+      account: hasSession() && isAccount(parsed.account) ? parsed.account : undefined,
       settings,
     };
   } catch {
@@ -146,6 +151,22 @@ const listeners = new Set<() => void>();
 const notify = () => listeners.forEach((l) => l());
 
 /**
+ * Run when this tab's library is replaced (a sign-in or demo link, here or in another tab) or its student signs
+ * out. What a tab keeps outside the store for the session (Drop page list, toast, drafts) is forgotten there.
+ * A hook, so the store does not import those modules (they import the store).
+ */
+const libraryListeners = new Set<() => void>();
+export function onLibraryChange(l: () => void): () => void {
+  libraryListeners.add(l);
+  return () => libraryListeners.delete(l);
+}
+
+/** Tell the library listeners when `next` is another library, or the same one without its student. */
+function libraryChanged(prev: AppState, next: AppState) {
+  if (prev.libraryId !== next.libraryId || (!!prev.account && !next.account)) libraryListeners.forEach((l) => l());
+}
+
+/**
  * Adopt what is stored now if another tab changed it since this tab last wrote or read it.
  * Reads the current value, not a storage event's snapshot, which can be older when two tabs write at once.
  * The "· new" highlights are this tab's own: they are kept, and another tab's are not taken over.
@@ -154,6 +175,7 @@ function syncFromStorage(): boolean {
   const raw = readStored();
   if (raw === lastRaw || raw === null) return false;
   lastRaw = raw;
+  const prev = state;
   const next = parse(raw);
   // Another tab started a new library (a sign-in): nothing from the previous one carries over.
   const sameLibrary = next.libraryId === state.libraryId;
@@ -169,6 +191,7 @@ function syncFromStorage(): boolean {
     state = stamp(missing.reduce((s, p) => p.fn(s), state));
     persist();
   }
+  libraryChanged(prev, state);
   return true;
 }
 
@@ -206,16 +229,21 @@ export function setState(next: AppState | ((s: AppState) => AppState)) {
       notify();
       return;
     }
+    const prev = state;
     state = stamp(next(state));
     const now = Date.now();
     pending = pending.filter((p) => now - p.at < REPLAY_FOR);
     pending.push({ seq, at: now, fn: next });
+    persist();
+    libraryChanged(prev, state);
   } else {
     // A whole new library replaces whatever this tab was still waiting to confirm.
+    const prev = state;
     state = stamp(next);
     pending = [];
+    persist();
+    libraryChanged(prev, state);
   }
-  persist();
   notify();
 }
 

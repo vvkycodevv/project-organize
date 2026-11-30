@@ -4,9 +4,7 @@ import { createHashRouter, Navigate, useNavigate, useParams, useSearchParams } f
 import { RouterProvider } from 'react-router/dom';
 import { loadScenario, type Scenario } from './state/demo';
 import { setState } from './state/store';
-import { markSession, newAccount } from './state/account';
-import { clearSetupDraft } from './state/setupDraft';
-import { setUi } from './state/ui';
+import { markSession, newAccount, resetSession } from './state/account';
 import { useScreenTitle } from './lib/useScreenFocus';
 import { APP_NAME } from './config';
 import { ButtonLink } from './components/Button';
@@ -96,12 +94,12 @@ function DemoLink() {
     let live = true;
     const job = demoQueue.then(async () => {
       if (!live) return;
-      clearSetupDraft();
       await loadScenario(s);
       // Once loaded, the library is signed in even if the link was left meanwhile, so it is never half set up.
       setState((st) => ({ ...st, account: newAccount(st.settings.userName, 'lena.meier@stud.hslu.ch') }));
       markSession();
-      setUi({ moduleFilter: 'all', toast: null, owlOverride: null });
+      // Nothing from the previous tester stays: Drop page list, toast, filter, owl, overlay, drafts.
+      resetSession();
       if (!live) return;
       const home = s === 'fresh' ? '/setup' : '/dashboard';
       try {
