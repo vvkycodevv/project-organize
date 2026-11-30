@@ -254,6 +254,14 @@
 .settings__stop-folder {
   font-size: 13px;
 }
+/* The label names the folder: a long name wraps inside the card instead of running past it. */
+.settings__allow {
+  max-width: 100%;
+  flex-shrink: 1;
+  white-space: normal;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
 /* The button drops below the field when the card is too narrow to show the full path */
 .settings__library .input {
   flex: 1 1 260px;
@@ -314,6 +322,7 @@
 .settings__row-sub {
   font-size: 13px;
   color: var(--color-text-muted);
+  overflow-wrap: anywhere;
 }
 
 @media (max-width: 1099px) {

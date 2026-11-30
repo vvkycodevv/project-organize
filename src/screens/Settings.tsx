@@ -3,7 +3,16 @@ import { Button } from '../components/Button';
 import { Field, Input } from '../components/Input';
 import { SegmentedToggle } from '../components/ViewToggle';
 import { dateError, fmtDate, parseDisplayDate, parseWeeks, plural, SEMESTER_YEARS } from '../lib/dates';
-import { allowLibraryAgain, connectLibrary, disconnectLibrary, libraryPath, librarySupported, libraryStatus, syncLibrary } from '../lib/library';
+import {
+  allowLibraryAgain,
+  connectLibrary,
+  disconnectLibrary,
+  libraryUnsortedCount,
+  libraryPath,
+  librarySupported,
+  libraryStatus,
+  syncLibrary,
+} from '../lib/library';
 import { actions, byAddedDesc, DEFAULT_SETTINGS, getState, useStore } from '../state/store';
 import type { AppState, Module, Settings as AppSettings } from '../state/types';
 import { getUi, setUi, showToast, useCornerOwl } from '../state/ui';
@@ -16,6 +25,7 @@ export function Settings() {
   useCornerOwl('idle', 'Drop files on me');
   const settings = useStore((s) => s.settings);
   const modules = useStore((s) => s.modules);
+  const folderCopy = useFolderCopy();
 
   return (
     <div className="page settings">
@@ -29,8 +39,8 @@ export function Settings() {
       <div className="settings__grid">
         <SemesterCard settings={settings} />
         <ModulesCard modules={modules} />
-        <StorageCard settings={settings} />
-        <SortingCard settings={settings} />
+        <StorageCard settings={settings} folderCopy={folderCopy} />
+        <SortingCard settings={settings} folderCopy={folderCopy} />
         <OwlCard settings={settings} />
       </div>
 
@@ -411,15 +421,64 @@ function folderDocs(s: AppState) {
   return s.docs.filter((d) => d.hasFile && (d.module || s.settings.unplaceable === 'folder'));
 }
 
-function StorageCard({ settings }: { settings: AppSettings }) {
+/** The summary toast of a folder copy. One sentence has no full stop; two or more end with one. */
+function folderCopySummary({ written, kept, failed }: { written: number; kept: number; failed: number }, folder: string, noun: string) {
+  const total = written + failed;
+  // Files the folder already had (the same folder chosen again) are taken over, not copied twice.
+  const was = kept === 1 ? 'was' : 'were';
+  const sentences: string[] = [];
+  if (total) {
+    sentences.push(failed ? `${written} of ${plural(total, noun)} copied to ${folder}` : `${plural(written, noun)} copied to ${folder}`);
+    if (failed) sentences.push(`${failed === 1 ? "One couldn't" : `${failed} couldn't`} be written`);
+    if (kept) sentences.push(`${kept} ${was} already there`);
+  } else if (kept) {
+    sentences.push(`${plural(kept, noun)} ${was} already in ${folder}`);
+  }
+  return sentences.join('. ') + (sentences.length > 1 ? '.' : '');
+}
+
+type FolderCopy = {
+  /** Progress of the copy that is running, if any. */
+  copying: { done: number; total: number; noun: string } | null;
+  /**
+   * Write every document the folder doesn't have yet, with progress in the Storage card and a
+   * summary toast. It keeps going if you leave Settings; choosing another folder or stopping ends it.
+   */
+  copyExisting: (folder: string, noun?: string) => Promise<void>;
+  /** End the running copy (the folder was changed or disconnected). */
+  cancel: () => void;
+};
+
+function useFolderCopy(): FolderCopy {
+  const [copying, setCopying] = useState<FolderCopy['copying']>(null);
+  const copyRun = useRef(0);
+  const copyExisting = async (folder: string, noun = 'filed document') => {
+    const run = ++copyRun.current;
+    const current = () => run === copyRun.current;
+    const result = await syncLibrary(
+      folderDocs(getState()),
+      (done, total) => current() && setCopying(total ? { done, total, noun } : null),
+      () => !current(),
+    );
+    if (!current()) return;
+    setCopying(null);
+    const text = folderCopySummary(result, folder, noun);
+    if (text) showToast({ text }, result.failed ? 6000 : 4500);
+  };
+  const cancel = () => {
+    copyRun.current += 1;
+    setCopying(null);
+  };
+  return { copying, copyExisting, cancel };
+}
+
+function StorageCard({ settings, folderCopy }: { settings: AppSettings; folderCopy: FolderCopy }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const connected = settings.libraryLabel !== DEFAULT_SETTINGS.libraryLabel;
   // After a browser restart the folder needs one click to allow access again.
   const [status, setStatus] = useState<'none' | 'granted' | 'prompt'>('none');
-  /** Copying documents filed earlier into a newly connected folder. */
-  const [copying, setCopying] = useState<{ done: number; total: number } | null>(null);
-  const copyRun = useRef(0);
+  const { copying, copyExisting, cancel } = folderCopy;
   const example = useStore((s) => {
     const doc = folderDocs(s).sort(byAddedDesc)[0];
     return doc ? libraryPath(doc).join(' / ') : null;
@@ -431,46 +490,36 @@ function StorageCard({ settings }: { settings: AppSettings }) {
       live = false;
     };
   }, [settings.libraryLabel]);
-  /**
-   * Write every filed document the folder doesn't have yet, with progress here and a summary toast.
-   * It keeps going if you leave Settings; choosing another folder or stopping ends it.
-   */
-  const copyExisting = async (folder: string) => {
-    const run = ++copyRun.current;
-    const current = () => run === copyRun.current;
-    const { written, kept, failed } = await syncLibrary(
-      folderDocs(getState()),
-      (done, total) => current() && setCopying(total ? { done, total } : null),
-      () => !current(),
-    );
-    if (!current()) return;
-    setCopying(null);
-    const total = written + failed;
-    // Files the folder already had (the same folder chosen again) are taken over, not copied twice.
-    const was = kept === 1 ? 'was' : 'were';
-    let text = '';
-    if (total) {
-      text = failed
-        ? `${written} of ${plural(total, 'filed document')} copied to ${folder}. ${failed === 1 ? "One couldn't" : `${failed} couldn't`} be written`
-        : `${plural(written, 'filed document')} copied to ${folder}`;
-      if (kept) text += `. ${kept} ${was} already there`;
-    } else if (kept) {
-      text = `${plural(kept, 'filed document')} ${was} already in ${folder}`;
+
+  // The button you used goes away (Stop saving, Allow access): focus moves to the control that
+  // takes its place once the card has re-rendered, instead of falling to the page.
+  const chooseButton = useRef<HTMLButtonElement>(null);
+  const stopButton = useRef<HTMLButtonElement>(null);
+  const locationInput = useRef<HTMLInputElement>(null);
+  const focusNext = useRef<'choose' | 'stop' | null>(null);
+  useEffect(() => {
+    const next = focusNext.current;
+    if (next === 'choose' && !connected) {
+      focusNext.current = null;
+      (chooseButton.current ?? locationInput.current)?.focus();
+    } else if (next === 'stop' && status === 'granted') {
+      focusNext.current = null;
+      stopButton.current?.focus();
     }
-    if (text) showToast({ text }, failed ? 6000 : 4500);
-  };
+  }, [connected, status]);
 
   const stop = async () => {
-    copyRun.current += 1;
-    setCopying(null);
+    cancel();
     await disconnectLibrary();
+    focusNext.current = 'choose';
     actions.updateSettings({ libraryLabel: DEFAULT_SETTINGS.libraryLabel });
     showToast({ text: 'Files are no longer saved to the folder. Files already there stay.' }, 4500);
   };
   const allow = async () => {
     if (await allowLibraryAgain()) {
+      focusNext.current = 'stop';
       setStatus('granted');
-      // Documents filed while access was paused are copied in now.
+      // Documents filed (or deleted) while access was paused are brought up to date now.
       void copyExisting(settings.libraryLabel);
     }
   };
@@ -481,8 +530,9 @@ function StorageCard({ settings }: { settings: AppSettings }) {
     try {
       const name = await connectLibrary();
       if (name) {
-        copyRun.current += 1;
+        cancel();
         actions.updateSettings({ libraryLabel: name });
+        setStatus('granted');
         showToast({ text: `Library folder set to ${name}` }, 3500);
         void copyExisting(name);
       }
@@ -498,9 +548,9 @@ function StorageCard({ settings }: { settings: AppSettings }) {
       <Field label="Library location" error={error}>
         {(id, describedBy) => (
           <div className="settings__library">
-            <Input id={id} value={settings.libraryLabel} readOnly aria-describedby={describedBy} />
+            <Input ref={locationInput} id={id} value={settings.libraryLabel} readOnly aria-describedby={describedBy} />
             {librarySupported && (
-              <Button onClick={choose} disabled={busy}>
+              <Button ref={chooseButton} onClick={choose} disabled={busy}>
                 {connected ? 'Change folder…' : 'Choose folder…'}
               </Button>
             )}
@@ -509,7 +559,9 @@ function StorageCard({ settings }: { settings: AppSettings }) {
       </Field>
       <p className="settings__hint">
         {connected
-          ? `Filed documents are also saved as normal files in ${settings.libraryLabel}, in a folder per module and date${example ? `, for example ${example}` : ''}.`
+          ? status === 'prompt'
+            ? `Access to ${settings.libraryLabel} is paused. Allow access to keep saving files there.`
+            : `Filed documents are also saved as normal files in ${settings.libraryLabel}, in a folder per module and date${example ? `, for example ${example}` : ''}.`
           : librarySupported
             ? 'Files are kept in this browser on this computer. Choose a folder to also save them as normal files.'
             : 'Files are kept in this browser on this computer. Saving to a folder needs Chrome or Edge.'}{' '}
@@ -517,17 +569,17 @@ function StorageCard({ settings }: { settings: AppSettings }) {
       </p>
       {copying && (
         <p className="settings__hint settings__copying">
-          Copying {Math.min(copying.done + 1, copying.total)} of {plural(copying.total, 'filed document')} to {settings.libraryLabel}…
+          Copying {Math.min(copying.done + 1, copying.total)} of {plural(copying.total, copying.noun)} to {settings.libraryLabel}…
         </p>
       )}
       {connected && (
         <div className="settings__library-actions">
           {status === 'prompt' && (
-            <Button size="sm" variant="primary" onClick={() => void allow()}>
+            <Button size="sm" variant="primary" className="settings__allow" onClick={() => void allow()}>
               Allow access to {settings.libraryLabel}
             </Button>
           )}
-          <button type="button" className="text-link settings__stop-folder" onClick={() => void stop()}>
+          <button ref={stopButton} type="button" className="text-link settings__stop-folder" onClick={() => void stop()}>
             Stop saving to this folder
           </button>
         </div>
@@ -577,18 +629,43 @@ function SettingRow<T extends string>({
   );
 }
 
-function SortingCard({ settings }: { settings: AppSettings }) {
+function SortingCard({ settings, folderCopy }: { settings: AppSettings; folderCopy: FolderCopy }) {
+  const connected = settings.libraryLabel !== DEFAULT_SETTINGS.libraryLabel;
+  const asking = settings.unplaceable === 'ask';
+  // Back on "Ask me", files already copied to the folder's Unsorted folder stay there: say so.
+  const [leftInUnsorted, setLeftInUnsorted] = useState(0);
+  const copying = folderCopy.copying !== null;
+  useEffect(() => {
+    if (!connected || !asking || copying) return;
+    let live = true;
+    void libraryUnsortedCount().then((n) => live && setLeftInUnsorted(n));
+    return () => {
+      live = false;
+    };
+  }, [connected, asking, copying]);
+  const unsortedLeft = connected && asking && leftInUnsorted > 0;
+
+  const changeUnplaceable = async (unplaceable: AppSettings['unplaceable']) => {
+    actions.updateSettings({ unplaceable });
+    // To the Unsorted folder: the files already waiting for a module go there too.
+    if (unplaceable === 'folder' && connected && (await libraryStatus()) === 'granted') {
+      void folderCopy.copyExisting(settings.libraryLabel, 'document');
+    }
+  };
+
   return (
     <Card title="Sorting" className="settings__card--sorting">
       <SettingRow
         title="Files I can't place"
         sub={
-          settings.unplaceable === 'folder'
+          !asking
             ? 'They go to an Unsorted folder. You can still file them from Sort Review.'
-            : 'They wait in Sort Review until you pick a module'
+            : unsortedLeft
+              ? `They wait in Sort Review until you pick a module. Files already in ${settings.libraryLabel} / Unsorted stay there until you file them.`
+              : 'They wait in Sort Review until you pick a module'
         }
         value={settings.unplaceable}
-        onChange={(unplaceable) => actions.updateSettings({ unplaceable })}
+        onChange={(unplaceable) => void changeUnplaceable(unplaceable)}
         options={[
           { value: 'ask', label: 'Ask me' },
           { value: 'folder', label: 'Unsorted folder' },

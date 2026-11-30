@@ -292,3 +292,11 @@ a.search__match:focus-visible {
     height: 560px;
   }
 }
+
+/* Phones: the meta line wraps instead of cutting off its last fact (the match count) */
+@media (max-width: 480px) {
+  .search__preview-meta {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}

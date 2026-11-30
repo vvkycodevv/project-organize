@@ -28,25 +28,39 @@ declare global {
 type PathMap = Record<string, string[]>;
 const HANDLE_KEY = 'libraryHandle';
 const PATHS_KEY = 'libraryPaths';
+/**
+ * Files of documents deleted while access to the folder was paused (after a browser restart):
+ * they are removed as soon as the folder can be written again.
+ */
+const PENDING_KEY = 'libraryPendingRemovals';
 
 export const librarySupported = typeof window !== 'undefined' && typeof window.showDirectoryPicker === 'function';
 
 export async function connectLibrary(): Promise<string | null> {
   if (!window.showDirectoryPicker) return null;
   const handle = (await window.showDirectoryPicker({ id: 'library', mode: 'readwrite', startIn: 'documents' })) as DirHandle;
-  const before = await getMeta<DirHandle>(HANDLE_KEY).catch(() => undefined);
-  const sameFolder = !!before && (await before.isSameEntry(handle).catch(() => false));
-  await putMeta(HANDLE_KEY, handle);
-  // A different folder starts empty: earlier paths belonged to the previous one. (Files a
-  // folder already holds are recognised by their content when the documents are copied in.)
-  if (!sameFolder) await putMeta(PATHS_KEY, {});
+  await serial(async () => {
+    const before = await getMeta<DirHandle>(HANDLE_KEY).catch(() => undefined);
+    const sameFolder = !!before && (await before.isSameEntry(handle).catch(() => false));
+    await putMeta(HANDLE_KEY, handle);
+    // A different folder starts empty: earlier paths (and removals still waiting) belonged to the
+    // previous one. (Files a folder already holds are recognised by their content when the
+    // documents are copied in.)
+    if (!sameFolder) {
+      await putMeta(PATHS_KEY, {});
+      await putMeta(PENDING_KEY, []);
+    }
+  });
   return handle.name;
 }
 
 /** Stop writing to the folder. Files already there stay where they are. */
-export async function disconnectLibrary() {
-  await putMeta(HANDLE_KEY, undefined);
-  await putMeta(PATHS_KEY, {});
+export function disconnectLibrary(): Promise<void> {
+  return serial(async () => {
+    await putMeta(HANDLE_KEY, undefined);
+    await putMeta(PATHS_KEY, {});
+    await putMeta(PENDING_KEY, []);
+  });
 }
 
 /** 'granted' when files are being written, 'prompt' when the browser needs the person to allow access again. */
@@ -73,13 +87,29 @@ async function libraryHandle(ask: boolean): Promise<DirHandle | null> {
 
 const safe = (s: string) => s.replace(/[\\/:*?"<>|]+/g, '-').replace(/\s+/g, ' ').trim().slice(0, 120) || 'Untitled';
 
+/** Where files that wait for a module go, when they go to the folder at all. */
+const UNSORTED = 'Unsorted';
+
 /** The path a document gets in the folder: Module / yyyy-mm-dd / Title.ext */
 export function libraryPath(doc: Pick<Doc, 'module' | 'date' | 'title' | 'kind'>): string[] {
   const ext = doc.kind.toLowerCase();
-  return [safe(doc.module ?? 'Unsorted'), doc.date, `${safe(doc.title)}.${ext}`];
+  return [safe(doc.module ?? UNSORTED), doc.date, `${safe(doc.title)}.${ext}`];
+}
+
+/** How many documents have their file in the folder's Unsorted folder. */
+export async function libraryUnsortedCount(): Promise<number> {
+  const paths = (await getMeta<PathMap>(PATHS_KEY).catch(() => undefined)) ?? {};
+  return Object.values(paths).filter((p) => p[0] === UNSORTED).length;
 }
 
 const same = (a?: string[], b?: string[]) => !!a && !!b && a.length === b.length && a.every((x, i) => x === b[i]);
+/**
+ * The same path on a folder that ignores letter case (Windows, macOS): "Title.pdf" and "title.pdf"
+ * are one file there. Used to keep clear of other documents' files and to spot a change of
+ * letter case only; names are otherwise compared exactly, as a case-sensitive folder would.
+ */
+const sameIgnoringCase = (a?: string[], b?: string[]) =>
+  !!a && !!b && a.length === b.length && a.every((x, i) => x.toLowerCase() === b[i].toLowerCase());
 
 async function dirAt(root: DirHandle, parts: string[], create: boolean): Promise<FileSystemDirectoryHandle | null> {
   let dir: FileSystemDirectoryHandle = root;
@@ -122,23 +152,71 @@ const numbered = (name: string, n: number) => name.replace(/(\.[^.]+)?$/, (ext) 
 /**
  * Folder writes run one at a time: each reads and updates the shared path map, so two at once
  * (a drop of several files, or a drop during a backfill) would lose each other's entries.
+ * Other tabs of the app write to the same folder and map, so where the browser has Web Locks
+ * the jobs also wait for each other across tabs; the queue keeps the order within this tab.
  */
+const FOLDER_LOCK = 'owlganize-library-folder';
 let queue: Promise<unknown> = Promise.resolve();
 function serial<T>(job: () => Promise<T>): Promise<T> {
-  const run = queue.then(job, job);
+  const locks = typeof navigator !== 'undefined' ? navigator.locks : undefined;
+  const locked = locks ? () => locks.request(FOLDER_LOCK, () => job()) : job;
+  const run = queue.then(locked, locked);
   queue = run.catch(() => undefined);
   return run;
 }
 
-/** The file at `path`, or null when there is none. */
-async function fileAt(root: DirHandle, path: string[]): Promise<File | null> {
+/** The file handle at `path`, or null when there is none. */
+async function handleAt(root: DirHandle, path: string[]): Promise<FileSystemFileHandle | null> {
   const dir = await dirAt(root, path.slice(0, -1), false);
   if (!dir) return null;
   try {
-    return await (await dir.getFileHandle(path[path.length - 1])).getFile();
+    return await dir.getFileHandle(path[path.length - 1]);
   } catch {
     return null;
   }
+}
+
+/** The contents of the file at `path`, read into memory (a File from the folder can't be read once it is removed). */
+async function readAt(root: DirHandle, path: string[]): Promise<Blob | null> {
+  try {
+    const file = await (await handleAt(root, path))?.getFile();
+    return file ? new Blob([await file.arrayBuffer()], { type: file.type }) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** True when each part of `path` is in the folder under exactly that name, letter case included. */
+async function spelledAt(root: DirHandle, path: string[]): Promise<boolean> {
+  let dir: FileSystemDirectoryHandle = root;
+  try {
+    for (let i = 0; i < path.length; i++) {
+      let found = false;
+      for await (const name of (dir as unknown as { keys(): AsyncIterable<string> }).keys()) {
+        if (name === path[i]) {
+          found = true;
+          break;
+        }
+      }
+      if (!found) return false;
+      if (i < path.length - 1) dir = await dir.getDirectoryHandle(path[i]);
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * True when `there`, the file found at `target`, is the document's own file at `previous`. That
+ * happens when only the letter case changed ("Classes" -> "classes") on a folder that ignores
+ * case (Windows, macOS): asking for the new name finds the old file. Not every browser reports
+ * that as the same entry, so a target that differs from `previous` only in case and is not
+ * spelled that way in the folder counts as the old file too.
+ */
+async function isOwnFile(root: DirHandle, there: FileSystemFileHandle, own: FileSystemFileHandle, target: string[], previous: string[]) {
+  if (await there.isSameEntry(own).catch(() => false)) return true;
+  return sameIgnoringCase(target, previous) && !(await spelledAt(root, target));
 }
 
 /** Same size and the same bytes, compared a megabyte at a time. */
@@ -176,34 +254,52 @@ async function write(doc: Doc, ask: boolean): Promise<WriteResult> {
     if (!root) return 'failed';
     const blob = await getFile(doc.id);
     if (!blob) return 'failed';
+    await removePending(root).catch(() => undefined);
     const paths = (await getMeta<PathMap>(PATHS_KEY)) ?? {};
     const previous = paths[doc.id];
     const wanted = libraryPath(doc);
+    const own = previous ? await handleAt(root, previous) : null;
     // Never overwrite another document's file: pick "Title (2).ext" and so on. A file that is
     // already this document byte for byte is taken over rather than copied again.
     const owners = Object.entries(paths).filter(([id]) => id !== doc.id).map(([, p]) => p);
     let target = wanted;
     let kept = false;
+    /** Only the letter case changed, on a folder that ignores case: the file at target is this document's own. */
+    let recased = false;
     for (let n = 2; !same(target, previous); n++) {
-      if (!owners.some((p) => same(p, target))) {
-        const there = await fileAt(root, target);
+      if (!owners.some((p) => sameIgnoringCase(p, target))) {
+        const there = await handleAt(root, target);
         if (!there) break;
-        if (await sameContent(there, blob)) {
+        // Never take over (or number around) the document's own file under its old name.
+        if (own && previous && (await isOwnFile(root, there, own, target, previous))) {
+          recased = true;
+          break;
+        }
+        if (await sameContent(await there.getFile(), blob)) {
           kept = true;
           break;
         }
       }
       target = [...wanted.slice(0, -1), numbered(wanted[wanted.length - 1], n)];
     }
-    if (!kept) await writeAt(root, target, blob);
-    if (previous && !same(previous, target)) {
-      // Moved (new title, date or module): bring exported notes along and drop the old copy.
-      const oldNotes = notesPathOf(previous);
-      const notesDir = await dirAt(root, oldNotes.slice(0, -1), false);
-      const notesFile = await notesDir?.getFileHandle(oldNotes[oldNotes.length - 1]).then((h) => h.getFile()).catch(() => null);
-      if (notesFile) await writeAt(root, notesPathOf(target), notesFile);
-      await removeAt(root, oldNotes);
+    if (previous && recased) {
+      // "Lecture 9 Classes" -> "Lecture 9 classes": the old and new names are one entry here, so
+      // removing the old name after writing the new one would remove the file itself. Take the
+      // notes along in memory, remove the old entries, then write both under the new names.
+      const notes = await readAt(root, notesPathOf(previous));
+      await removeAt(root, notesPathOf(previous));
       await removeAt(root, previous);
+      await writeAt(root, target, blob);
+      if (notes) await writeAt(root, notesPathOf(target), notes);
+    } else {
+      if (!kept) await writeAt(root, target, blob);
+      if (previous && !same(previous, target)) {
+        // Moved (new title, date or module): bring exported notes along and drop the old copy.
+        const notes = await readAt(root, notesPathOf(previous));
+        if (notes) await writeAt(root, notesPathOf(target), notes);
+        await removeAt(root, notesPathOf(previous));
+        await removeAt(root, previous);
+      }
     }
     await putMeta(PATHS_KEY, { ...paths, [doc.id]: target });
     return kept ? 'kept' : 'written';
@@ -231,6 +327,11 @@ export async function syncLibrary(
   stopped: () => boolean = () => false,
 ): Promise<{ written: number; kept: number; failed: number }> {
   const withFile = docs.filter((d) => d.hasFile);
+  // Documents deleted while access was paused leave the folder first.
+  await serial(async () => {
+    const root = await libraryHandle(false).catch(() => null);
+    if (root) await removePending(root).catch(() => undefined);
+  });
   const paths = (await getMeta<PathMap>(PATHS_KEY).catch(() => undefined)) ?? {};
   const todo = withFile.filter((d) => !isCurrent(paths[d.id], libraryPath(d)));
   const count = { written: 0, kept: 0, failed: 0 };
@@ -253,10 +354,15 @@ async function remove(docId: string): Promise<void> {
     const paths = (await getMeta<PathMap>(PATHS_KEY)) ?? {};
     const path = paths[docId];
     if (!path) return;
-    const root = await libraryHandle(false);
+    const root = await libraryHandle(false).catch(() => null);
     if (root) {
       await removeAt(root, notesPathOf(path));
       await removeAt(root, path);
+      await removePending(root).catch(() => undefined);
+    } else {
+      // Access is paused: remember the file, and remove it once the folder can be written again.
+      const pending = (await getMeta<string[][]>(PENDING_KEY)) ?? [];
+      await putMeta(PENDING_KEY, [...pending, path]);
     }
     const { [docId]: _gone, ...rest } = paths;
     await putMeta(PATHS_KEY, rest);
@@ -265,18 +371,33 @@ async function remove(docId: string): Promise<void> {
   }
 }
 
-export async function writeNotesToLibrary(doc: Doc, markdown: string): Promise<boolean> {
-  try {
-    const root = await libraryHandle(false);
-    if (!root) return false;
-    const paths = (await getMeta<PathMap>(PATHS_KEY)) ?? {};
-    const path = paths[doc.id];
-    if (!path) return false; // the document itself is not in the folder (yet)
-    await writeAt(root, notesPathOf(path), markdown);
-    return true;
-  } catch {
-    return false;
+/** Remove the files of documents deleted while access was paused (unless another document has taken the name since). */
+async function removePending(root: DirHandle): Promise<void> {
+  const pending = (await getMeta<string[][]>(PENDING_KEY).catch(() => undefined)) ?? [];
+  if (!pending.length) return;
+  const owned = Object.values((await getMeta<PathMap>(PATHS_KEY)) ?? {});
+  for (const path of pending) {
+    if (owned.some((p) => sameIgnoringCase(p, path))) continue;
+    await removeAt(root, notesPathOf(path));
+    await removeAt(root, path);
   }
+  await putMeta(PENDING_KEY, []);
+}
+
+export function writeNotesToLibrary(doc: Doc, markdown: string): Promise<boolean> {
+  return serial(async () => {
+    try {
+      const root = await libraryHandle(false);
+      if (!root) return false;
+      const paths = (await getMeta<PathMap>(PATHS_KEY)) ?? {};
+      const path = paths[doc.id];
+      if (!path) return false; // the document itself is not in the folder (yet)
+      await writeAt(root, notesPathOf(path), markdown);
+      return true;
+    } catch {
+      return false;
+    }
+  });
 }
 
 /**
