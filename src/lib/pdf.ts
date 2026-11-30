@@ -26,10 +26,10 @@ export async function openPdf(data: Blob | ArrayBuffer): Promise<PDFDocumentProx
   return m.getDocument({ data: new Uint8Array(bytes), worker }).promise;
 }
 
-export async function pdfPageTexts(doc: PDFDocumentProxy, maxPages = 60): Promise<string[]> {
+export async function pdfPageTexts(doc: PDFDocumentProxy, maxPages = 60, from = 1): Promise<string[]> {
   const out: string[] = [];
   const n = Math.min(doc.numPages, maxPages);
-  for (let i = 1; i <= n; i++) {
+  for (let i = from; i <= n; i++) {
     const page = await doc.getPage(i);
     const content = await page.getTextContent();
     let text = '';

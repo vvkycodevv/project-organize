@@ -19,7 +19,7 @@ export function CornerOwl() {
   const input = useRef<HTMLInputElement>(null);
   const [over, setOver] = useState(false);
   const cfg = ui.owlOverride ?? ui.owl;
-  const covering = useCoversContent(speechBubbles && !!cfg.message);
+  const covering = useCoversContent(speechBubbles && !!cfg.message, cornerOwl && !ui.owl.hidden && ui.overlay === 'none');
 
   if (!cornerOwl || ui.owl.hidden) return null;
   const away = ui.overlay !== 'none';
@@ -88,11 +88,11 @@ function isContent(el: Element, x: number, y: number, pageBg: string): boolean {
  * True while page content sits where the full-size owl (and its bubble) would be drawn, so the
  * owl would cover it. Checked by sampling the screen under that area, ignoring empty padding.
  */
-function useCoversContent(withBubble: boolean): boolean {
+function useCoversContent(withBubble: boolean, enabled: boolean): boolean {
   const [covers, setCovers] = useState(false);
   useEffect(() => {
     const main = document.getElementById('main');
-    if (!main) return;
+    if (!main || !enabled) return;
     let frame = 0;
     const measure = () => {
       frame = 0;
@@ -124,7 +124,10 @@ function useCoversContent(withBubble: boolean): boolean {
     window.addEventListener('resize', check);
     const ro = new ResizeObserver(check);
     ro.observe(main);
-    const mo = new MutationObserver(check);
+    // Owls on the page animate by changing styles: those changes never move content, so skip them.
+    const mo = new MutationObserver((records) => {
+      if (records.some((r) => !(r.target instanceof Element && r.target.closest('.owl')))) check();
+    });
     mo.observe(main, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style'] });
     // Page transitions fade in; measure again once they have settled.
     const late = window.setTimeout(check, 400);
@@ -136,6 +139,6 @@ function useCoversContent(withBubble: boolean): boolean {
       ro.disconnect();
       mo.disconnect();
     };
-  }, [withBubble]);
+  }, [withBubble, enabled]);
   return covers;
 }

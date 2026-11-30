@@ -134,3 +134,18 @@ export async function extract(file: File): Promise<Extracted> {
       return extractPdf(file);
   }
 }
+
+/**
+ * Long PDFs: dropping reads the first 60 pages so sorting stays quick; this reads the rest
+ * afterwards, so Search finds text on every page.
+ */
+export async function extractRemainingPdfText(file: File, first: string[], pageCount: number): Promise<string[] | null> {
+  if (first.length >= pageCount) return null;
+  const doc = await openPdf(file);
+  try {
+    const rest = await pdfPageTexts(doc, pageCount, first.length + 1);
+    return [...first, ...rest];
+  } finally {
+    void doc.loadingTask.destroy();
+  }
+}

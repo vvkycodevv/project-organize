@@ -40,7 +40,7 @@ export function ModuleView() {
   const today = useToday();
   const navigate = useNavigate();
   const module = findModule(state, code);
-  const valid = !!module && !module.archived;
+  const valid = !!module;
 
   // Newest date first; within a date keep library order (stable sort), the same order the Timeline lists them in.
   const docs = useMemo(
@@ -130,12 +130,21 @@ export function ModuleView() {
         </div>
       </header>
 
+      {module.archived && (
+        <div className="module-view__archived" role="status">
+          <span>{module.code} is archived: it is hidden from the dashboard, the timeline and the filters. Its documents stay here.</span>
+          <Button size="sm" onClick={() => actions.archiveModule(module.code, false)}>
+            Unarchive
+          </Button>
+        </div>
+      )}
+
       {empty ? (
         <DropZone
           grow
           className="module-view__drop"
           heading={`No ${module.code} files yet`}
-          sub={`Drop PDF, MD, DOCX or PPTX files here and they go straight into ${module.code}.`}
+          sub={`Drop PDF, MD, DOCX or PPTX files here and they go straight into ${module.code}`}
           onFiles={(files) => void dropHere(files)}
         />
       ) : (

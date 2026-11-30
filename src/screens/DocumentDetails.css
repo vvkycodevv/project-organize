@@ -179,6 +179,9 @@
 }
 .details__notes-latest {
   align-self: flex-start;
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
   color: var(--color-text);
   border-radius: 4px;
   display: -webkit-box;

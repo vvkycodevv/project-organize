@@ -4,7 +4,7 @@ import { ButtonLink } from '../components/Button';
 import { DocumentCard, TypeThumb } from '../components/DocumentCard';
 import { ModuleFilter } from '../components/ModuleFilter';
 import { Owl } from '../components/Owl/Owl';
-import { dayOfWeek, fmtDate, semesterWeek, weekRange } from '../lib/dates';
+import { dayOfWeek, fmtDate, plural, semesterWeek, weekRange } from '../lib/dates';
 import { activeModules, filedDocs, useAppState, useToday } from '../state/store';
 import type { Doc } from '../state/types';
 import { setUi, useUi } from '../state/ui';
@@ -53,19 +53,24 @@ export function Timeline({ active }: { active: boolean }) {
   const { semesterStart, semesterWeeks: weeks, semesterName } = state.settings;
   const modules = activeModules(state);
   const filter = modules.some((m) => m.code === ui.moduleFilter) ? ui.moduleFilter : 'all';
-  const all = filedDocs(state);
+  // Archived modules are hidden here (and from the filter), so the counts add up.
+  const activeCodes = new Set(modules.map((m) => m.code));
+  const all = filedDocs(state).filter((d) => activeCodes.has(d.module!));
   const thisWeek = semesterStart ? semesterWeek(today, semesterStart) : 1;
   const clampWeek = (w: number) => Math.min(weeks, Math.max(1, w));
 
-  const byWeek = useMemo(() => {
+  // Documents dated before week 1 or after the last week are listed apart, never folded into an edge week.
+  const { byWeek, outside } = useMemo(() => {
     const map = new Map<number, Doc[]>();
+    const out: Doc[] = [];
     for (const d of all) {
-      const w = clampWeek(semesterWeek(d.date, semesterStart));
-      map.set(w, [...(map.get(w) ?? []), d]);
+      const w = semesterWeek(d.date, semesterStart);
+      if (w < 1 || w > weeks) out.push(d);
+      else map.set(w, [...(map.get(w) ?? []), d]);
     }
-    return map;
+    return { byWeek: map, outside: out.sort((a, b) => a.date.localeCompare(b.date)) };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [all, weeks, semesterStart]);
+  }, [all.length, state.docs, weeks, semesterStart, modules]);
 
   const cols = useMemo<WeekCol[]>(() => {
     const keep = (d: Doc) => filter === 'all' || d.module === filter;
@@ -102,6 +107,7 @@ export function Timeline({ active }: { active: boolean }) {
     .filter(Boolean)
     .join(' · ');
 
+  const outsideShown = outside.filter((d) => filter === 'all' || d.module === filter);
   const sel = cols[selectedWeek - 1];
   const [ws, we] = weekRange(selectedWeek, semesterStart);
   const selDocs = [...(sel?.all ?? [])].sort((a, b) => a.date.localeCompare(b.date));
@@ -150,6 +156,18 @@ export function Timeline({ active }: { active: boolean }) {
               ))}
             </div>
           )}
+        </section>
+      )}
+      {outsideShown.length > 0 && (
+        <section className="tl__selected" aria-labelledby="tl-outside">
+          <h2 className="tl__selected-title" id="tl-outside">
+            Outside this semester · {plural(outsideShown.length, 'document')}
+          </h2>
+          <div className="tl__week-docs">
+            {outsideShown.map((d) => (
+              <DocumentCard key={d.id} doc={d} to={`/doc/${d.id}`} />
+            ))}
+          </div>
         </section>
       )}
     </div>

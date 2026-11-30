@@ -14,9 +14,40 @@ type Props = {
   grow?: boolean;
 };
 
-export function filesFromDataTransfer(dt: DataTransfer | null): File[] {
+/**
+ * The files in a drop, with dropped folders opened (sub-folders included, hidden files skipped),
+ * so a whole course folder can be dropped at once. Call it inside the drop event: the browser
+ * only lets the folder entries be read during it.
+ */
+export async function filesFromDataTransfer(dt: DataTransfer | null): Promise<File[]> {
   if (!dt) return [];
-  return Array.from(dt.files ?? []);
+  const plain = Array.from(dt.files ?? []);
+  const entries = Array.from(dt.items ?? [])
+    .filter((i) => i.kind === 'file')
+    .map((i) => (typeof i.webkitGetAsEntry === 'function' ? i.webkitGetAsEntry() : null));
+  if (!entries.some((e) => e?.isDirectory)) return plain;
+
+  const out: File[] = [];
+  const readFile = (e: FileSystemFileEntry) => new Promise<File>((resolve, reject) => e.file(resolve, reject));
+  const readDir = async (d: FileSystemDirectoryEntry) => {
+    const reader = d.createReader();
+    for (;;) {
+      const batch = await new Promise<FileSystemEntry[]>((resolve, reject) => reader.readEntries(resolve, reject));
+      if (!batch.length) return;
+      for (const e of batch) await walk(e);
+    }
+  };
+  const walk = async (e: FileSystemEntry): Promise<void> => {
+    if (e.name.startsWith('.')) return;
+    if (e.isFile) out.push(await readFile(e as FileSystemFileEntry).catch(() => null as unknown as File));
+    else if (e.isDirectory) await readDir(e as FileSystemDirectoryEntry).catch(() => undefined);
+  };
+  for (let i = 0; i < entries.length; i++) {
+    const e = entries[i];
+    if (e) await walk(e);
+    else if (plain[i]) out.push(plain[i]);
+  }
+  return out.filter(Boolean);
 }
 
 export function hasFiles(dt: DataTransfer | null): boolean {
@@ -54,10 +85,11 @@ export function DropZone({ heading, sub, onFiles, className, grow }: Props) {
         e.stopPropagation();
         depth.current = 0;
         setOver(false);
-        const files = filesFromDataTransfer(e.dataTransfer);
-        if (files.length) onFiles(files);
-        // The window-level drag overlay may be showing; if the handler didn't take it over, close it.
-        if (getUi().overlay === 'hungry') setUi({ overlay: 'none' });
+        void filesFromDataTransfer(e.dataTransfer).then((files) => {
+          if (files.length) onFiles(files);
+          // The window-level drag overlay may be showing; if the handler didn't take it over, close it.
+          if (getUi().overlay === 'hungry') setUi({ overlay: 'none' });
+        });
       }}
     >
       <span className="dropzone__icon" aria-hidden="true">

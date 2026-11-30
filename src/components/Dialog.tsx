@@ -16,6 +16,7 @@ export function Dialog({
   actions: ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const downOnBackdrop = useRef(false);
   const titleId = useId();
   const bodyId = useId();
   useEffect(() => {
@@ -33,8 +34,13 @@ export function Dialog({
         e.preventDefault();
         onClose();
       }}
+      onPointerDown={(e) => {
+        downOnBackdrop.current = e.target === ref.current;
+      }}
       onClick={(e) => {
-        if (e.target === ref.current) onClose();
+        // A text selection that started in a field and ended on the backdrop must not close (and lose) the form.
+        if (e.target === ref.current && downOnBackdrop.current) onClose();
+        downOnBackdrop.current = false;
       }}
       aria-labelledby={titleId}
       aria-describedby={children ? bodyId : undefined}

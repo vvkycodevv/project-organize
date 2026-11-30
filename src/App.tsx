@@ -84,7 +84,32 @@ function useAppearance() {
   }, [appearance]);
 }
 
+/**
+ * Outside the app shell (sign-in, setup) nothing takes dropped files, and the browser would open
+ * them in a new tab. Show the "not here" cursor instead. Inside the shell, the drop overlay handles drops.
+ */
+function useDropGuard() {
+  useEffect(() => {
+    const outsideShell = (e: DragEvent) => !document.querySelector('.shell') && !!e.dataTransfer && Array.from(e.dataTransfer.types).includes('Files');
+    const over = (e: DragEvent) => {
+      if (!outsideShell(e)) return;
+      e.preventDefault();
+      e.dataTransfer!.dropEffect = 'none';
+    };
+    const drop = (e: DragEvent) => {
+      if (outsideShell(e)) e.preventDefault();
+    };
+    window.addEventListener('dragover', over);
+    window.addEventListener('drop', drop);
+    return () => {
+      window.removeEventListener('dragover', over);
+      window.removeEventListener('drop', drop);
+    };
+  }, []);
+}
+
 export function App() {
   useAppearance();
+  useDropGuard();
   return <RouterProvider router={router} />;
 }

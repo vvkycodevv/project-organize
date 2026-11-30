@@ -68,12 +68,13 @@ export function DropOverlay() {
       if (!hasFiles(e.dataTransfer)) return;
       e.preventDefault();
       depth.current = 0;
-      const files = filesFromDataTransfer(e.dataTransfer);
-      if (!files.length) {
-        setUi({ overlay: 'none' });
-        return;
-      }
-      handleWindowDrop(files);
+      void filesFromDataTransfer(e.dataTransfer).then((files) => {
+        if (!files.length) {
+          setUi({ overlay: 'none' });
+          return;
+        }
+        handleWindowDrop(files);
+      });
     };
     window.addEventListener('dragenter', onEnter);
     window.addEventListener('dragover', onOver);

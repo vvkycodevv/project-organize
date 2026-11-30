@@ -6,7 +6,7 @@
 import { useSyncExternalStore } from 'react';
 import type { Doc, FileKind } from './types';
 import { actions, getState, today, uid } from './store';
-import { extract, kindFromName, UnsupportedFileError } from '../lib/extract';
+import { extract, extractRemainingPdfText, kindFromName, UnsupportedFileError } from '../lib/extract';
 import { decide } from '../lib/sorter';
 import { deleteDocData, putFile, putTexts, requestPersistentStorage } from '../lib/fileStore';
 import { writeToLibrary } from '../lib/library';
@@ -168,6 +168,14 @@ export async function sortFiles(
           date: d.date,
           message: module ? undefined : toFolder ? 'Filed in Unsorted' : 'Needs review: no module found',
         });
+        if (ex.kind === 'PDF' && ex.pages.length < ex.pageCount) {
+          // Text of pages after 60 arrives in the background; Search picks it up when it is stored.
+          void extractRemainingPdfText(file, ex.pages, ex.pageCount)
+            .then(async (all) => {
+              if (all && getState().docs.some((x) => x.id === id)) await putTexts(id, all);
+            })
+            .catch(() => undefined);
+        }
         return doc;
       } catch (err) {
         stopCreep();
