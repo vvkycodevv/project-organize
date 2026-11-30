@@ -2,10 +2,10 @@ import { useEffect, useId, useRef, useState, type CSSProperties, type FormEvent,
 import { Button } from '../components/Button';
 import { Field, Input } from '../components/Input';
 import { SegmentedToggle } from '../components/ViewToggle';
-import { fmtDate, parseDisplayDate, parseWeeks } from '../lib/dates';
-import { allowLibraryAgain, connectLibrary, disconnectLibrary, librarySupported, libraryStatus } from '../lib/library';
-import { actions, DEFAULT_SETTINGS, useStore } from '../state/store';
-import type { Module, Settings as AppSettings } from '../state/types';
+import { fmtDate, parseDisplayDate, parseWeeks, plural } from '../lib/dates';
+import { allowLibraryAgain, connectLibrary, disconnectLibrary, libraryPath, librarySupported, libraryStatus, syncLibrary } from '../lib/library';
+import { actions, byAddedDesc, DEFAULT_SETTINGS, getState, useStore } from '../state/store';
+import type { AppState, Module, Settings as AppSettings } from '../state/types';
 import { getUi, setUi, showToast, useCornerOwl } from '../state/ui';
 import { cleanCode, cycleColor, nextModuleColor, suggestCode } from '../lib/modules';
 import './Settings.css';
@@ -212,7 +212,11 @@ function ModulesCard({ modules }: { modules: Module[] }) {
               </span>
               <span className="settings__name">
                 {m.name}
-                {m.archived && <span className="visually-hidden"> (archived)</span>}
+                {m.archived && (
+                  <span className="settings__tag">
+                    <span className="visually-hidden">, </span>Archived
+                  </span>
+                )}
               </span>
               <button
                 ref={(el) => {
@@ -291,7 +295,8 @@ function ModuleEditor({
   const nameRef = useRef<HTMLInputElement>(null);
   const codeRef = useRef<HTMLInputElement>(null);
   const msgId = useId();
-  const suggestion = suggestCode(name, taken);
+  // Names without Latin letters or digits ("数学") give no code: fall back to M1, M2…, as Setup does.
+  const suggestion = suggestCode(name, taken) || suggestCode(`Module ${taken.length + 1}`, taken);
   const isNew = !initial;
 
   useEffect(() => {
@@ -353,7 +358,7 @@ function ModuleEditor({
           ref={codeRef}
           className="settings__editor-input settings__editor-code"
           value={code}
-          placeholder={suggestion || 'CODE'}
+          placeholder={name.trim() ? suggestion : 'CODE'}
           aria-label="Module code"
           invalid={!!errors.code}
           aria-describedby={message ? msgId : undefined}
@@ -388,12 +393,24 @@ function ModuleEditor({
 
 // ---------- Storage + Appearance ----------
 
+/** Documents that belong in the library folder: filed ones, and Unsorted ones when they go to an Unsorted folder. */
+function folderDocs(s: AppState) {
+  return s.docs.filter((d) => d.hasFile && (d.module || s.settings.unplaceable === 'folder'));
+}
+
 function StorageCard({ settings }: { settings: AppSettings }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const connected = settings.libraryLabel !== DEFAULT_SETTINGS.libraryLabel;
   // After a browser restart the folder needs one click to allow access again.
   const [status, setStatus] = useState<'none' | 'granted' | 'prompt'>('none');
+  /** Copying documents filed earlier into a newly connected folder. */
+  const [copying, setCopying] = useState<{ done: number; total: number } | null>(null);
+  const copyRun = useRef(0);
+  const example = useStore((s) => {
+    const doc = folderDocs(s).sort(byAddedDesc)[0];
+    return doc ? libraryPath(doc).join(' / ') : null;
+  });
   useEffect(() => {
     let live = true;
     void libraryStatus().then((s) => live && setStatus(s));
@@ -401,14 +418,45 @@ function StorageCard({ settings }: { settings: AppSettings }) {
       live = false;
     };
   }, [settings.libraryLabel]);
+  /**
+   * Write every filed document the folder doesn't have yet, with progress here and a summary toast.
+   * It keeps going if you leave Settings; choosing another folder or stopping ends it.
+   */
+  const copyExisting = async (folder: string) => {
+    const run = ++copyRun.current;
+    const current = () => run === copyRun.current;
+    const { written, failed } = await syncLibrary(
+      folderDocs(getState()),
+      (done, total) => current() && setCopying(total ? { done, total } : null),
+      () => !current(),
+    );
+    if (!current()) return;
+    setCopying(null);
+    const total = written + failed;
+    if (!total) return;
+    showToast(
+      {
+        text: failed
+          ? `${written} of ${plural(total, 'filed document')} copied to ${folder}. ${failed === 1 ? "One couldn't" : `${failed} couldn't`} be written`
+          : `${plural(written, 'filed document')} copied to ${folder}`,
+      },
+      failed ? 6000 : 4500,
+    );
+  };
 
   const stop = async () => {
+    copyRun.current += 1;
+    setCopying(null);
     await disconnectLibrary();
     actions.updateSettings({ libraryLabel: DEFAULT_SETTINGS.libraryLabel });
     showToast({ text: 'Files are no longer saved to the folder. Files already there stay' }, 4500);
   };
   const allow = async () => {
-    if (await allowLibraryAgain()) setStatus('granted');
+    if (await allowLibraryAgain()) {
+      setStatus('granted');
+      // Documents filed while access was paused are copied in now.
+      void copyExisting(settings.libraryLabel);
+    }
   };
 
   const choose = async () => {
@@ -417,8 +465,10 @@ function StorageCard({ settings }: { settings: AppSettings }) {
     try {
       const name = await connectLibrary();
       if (name) {
+        copyRun.current += 1;
         actions.updateSettings({ libraryLabel: name });
         showToast({ text: `Library folder set to ${name}` }, 3500);
+        void copyExisting(name);
       }
     } catch (e) {
       if ((e as DOMException)?.name !== 'AbortError') setError('That folder could not be opened. Try another one.');
@@ -443,12 +493,17 @@ function StorageCard({ settings }: { settings: AppSettings }) {
       </Field>
       <p className="settings__hint">
         {connected
-          ? `Filed documents are also saved as normal files in ${settings.libraryLabel}, by module and date.`
+          ? `Filed documents are also saved as normal files in ${settings.libraryLabel}, in a folder per module and date${example ? `, for example ${example}` : ''}.`
           : librarySupported
             ? 'Files are kept in this browser on this computer. Choose a folder to also save them as normal files.'
             : 'Files are kept in this browser on this computer. Saving to a folder needs Chrome or Edge.'}{' '}
         Nothing is uploaded.
       </p>
+      {copying && (
+        <p className="settings__hint settings__copying">
+          Copying {Math.min(copying.done + 1, copying.total)} of {plural(copying.total, 'filed document')} to {settings.libraryLabel}…
+        </p>
+      )}
       {connected && (
         <div className="settings__library-actions">
           {status === 'prompt' && (
@@ -524,7 +579,11 @@ function SortingCard({ settings }: { settings: AppSettings }) {
       />
       <SettingRow
         title="Date comes from"
-        sub="Used for the Module > Date > Title order"
+        sub={
+          settings.dateFrom === 'lecture'
+            ? 'Each file goes under the week or date it mentions, like "W05" in its name'
+            : 'Each file goes under the day it was last saved'
+        }
         value={settings.dateFrom}
         onChange={(dateFrom) => actions.updateSettings({ dateFrom })}
         options={[
@@ -551,7 +610,7 @@ function OwlCard({ settings }: { settings: AppSettings }) {
     <Card title="Owl" className="settings__card--owl">
       <SettingRow
         title="Speech bubbles"
-        sub="Short tips while files are sorted"
+        sub="What the owl says, on every screen"
         value={settings.speechBubbles ? 'on' : 'off'}
         onChange={(v) => actions.updateSettings({ speechBubbles: v === 'on' })}
         options={[

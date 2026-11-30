@@ -7,7 +7,8 @@
  *
  * The folder mirrors the app: each document's file is tracked by id, so two documents
  * with the same title get separate files, and edits, moves, module renames and deletes
- * move or remove the file instead of leaving copies behind.
+ * move or remove the file instead of leaving copies behind. Connecting a folder copies the
+ * documents filed before it in as well (syncLibrary).
  */
 import type { Doc } from '../state/types';
 import { getFile, getMeta, putMeta } from './fileStore';
@@ -127,11 +128,26 @@ const notesPathOf = (path: string[]) => [...path.slice(0, -1), path[path.length 
 const numbered = (name: string, n: number) => name.replace(/(\.[^.]+)?$/, (ext) => ` (${n})${ext}`);
 
 /**
+ * Folder writes run one at a time: each reads and updates the shared path map, so two at once
+ * (a drop of several files, or a drop during a backfill) would lose each other's entries.
+ */
+let queue: Promise<unknown> = Promise.resolve();
+function serial<T>(job: () => Promise<T>): Promise<T> {
+  const run = queue.then(job, job);
+  queue = run.catch(() => undefined);
+  return run;
+}
+
+/**
  * Copy a filed document into the library folder, or move it there after an edit.
  * Silently skips when no folder is connected or access lapsed (Settings offers to allow it again).
  */
-export async function writeToLibrary(doc: Doc, ask = false): Promise<boolean> {
-  if (!doc.hasFile) return false;
+export function writeToLibrary(doc: Doc, ask = false): Promise<boolean> {
+  if (!doc.hasFile) return Promise.resolve(false);
+  return serial(() => write(doc, ask));
+}
+
+async function write(doc: Doc, ask: boolean): Promise<boolean> {
   try {
     const root = await libraryHandle(ask);
     if (!root) return false;
@@ -163,8 +179,45 @@ export async function writeToLibrary(doc: Doc, ask = false): Promise<boolean> {
   }
 }
 
+/** True when `path` is where the document belongs now (allowing a "Title (2).ext" name). */
+function isCurrent(path: string[] | undefined, wanted: string[]): boolean {
+  if (!path || path.length !== wanted.length || !same(path.slice(0, -1), wanted.slice(0, -1))) return false;
+  const name = path[path.length - 1];
+  const want = wanted[wanted.length - 1];
+  const n = name.match(/ \((\d+)\)(?:\.[^.]+)?$/);
+  return name === want || (!!n && numbered(want, Number(n[1])) === name);
+}
+
+/**
+ * Write every filed document that is not in the folder yet (or not where it belongs now):
+ * after a folder is chosen, documents filed before it are copied in too.
+ */
+export async function syncLibrary(
+  docs: Doc[],
+  onProgress?: (done: number, total: number) => void,
+  stopped: () => boolean = () => false,
+): Promise<{ written: number; failed: number }> {
+  const withFile = docs.filter((d) => d.hasFile);
+  const paths = (await getMeta<PathMap>(PATHS_KEY).catch(() => undefined)) ?? {};
+  const todo = withFile.filter((d) => !isCurrent(paths[d.id], libraryPath(d)));
+  let written = 0;
+  let failed = 0;
+  onProgress?.(0, todo.length);
+  for (const doc of todo) {
+    if (stopped()) break;
+    if (await writeToLibrary(doc)) written++;
+    else failed++;
+    onProgress?.(written + failed, todo.length);
+  }
+  return { written, failed };
+}
+
 /** Remove a deleted document's file (and exported notes) from the folder. */
-export async function removeFromLibrary(docId: string): Promise<void> {
+export function removeFromLibrary(docId: string): Promise<void> {
+  return serial(() => remove(docId));
+}
+
+async function remove(docId: string): Promise<void> {
   try {
     const paths = (await getMeta<PathMap>(PATHS_KEY)) ?? {};
     const path = paths[docId];

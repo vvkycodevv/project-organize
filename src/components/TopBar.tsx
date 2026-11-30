@@ -10,7 +10,7 @@ import { signOut } from '../state/account';
 import { DocMenu } from '../screens/doc/shared';
 import './TopBar.css';
 
-export type TopBarCurrent = 'dashboard' | 'timeline' | 'settings' | 'none';
+export type TopBarCurrent = 'dashboard' | 'timeline' | 'search' | 'settings' | 'none';
 
 export function LogoMark({ size = 36 }: { size?: number }) {
   return <img className="logo-mark" src={logoMark} alt="" width={size} height={size} />;
@@ -38,7 +38,7 @@ function initials(name: string): string {
   return (parts[0][0] + (parts.length > 1 ? parts[parts.length - 1][0] : '')).toUpperCase();
 }
 
-/** Top Bar (76:2626). Current = Dashboard / Timeline / Settings / None. */
+/** Top Bar (76:2626). Current = Dashboard / Timeline / Search / Settings / None. */
 export function TopBar({ current }: { current: TopBarCurrent }) {
   const userName = useStore((s) => s.settings.userName);
   const tabs = useRef<HTMLDivElement>(null);
@@ -68,7 +68,12 @@ export function TopBar({ current }: { current: TopBarCurrent }) {
           Timeline
         </NavLink>
       </nav>
-      <Link to="/search" className="topbar__search" aria-label="Search documents">
+      <Link
+        to="/search"
+        className={`topbar__search${current === 'search' ? ' topbar__search--on' : ''}`}
+        aria-label="Search documents"
+        aria-current={current === 'search' ? 'page' : undefined}
+      >
         <img src={searchIcon} alt="" width={18} height={18} />
         <span>Search documents</span>
       </Link>

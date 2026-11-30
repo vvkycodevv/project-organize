@@ -45,7 +45,9 @@ export function SegmentedToggle<T extends string>({
             }
           }}
         >
-          {o.label}
+          <span className="segmented__label" data-label={o.label}>
+            {o.label}
+          </span>
         </button>
       ))}
     </div>
