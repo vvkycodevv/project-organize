@@ -10,6 +10,10 @@
   --color-surface-2: #453d34;
   --color-border: #4e463c;
   --color-border-strong: #62584c;
+  /* Edge of text fields, selects and filters: 3:1+ on bg and surface (WCAG 1.4.11), as the only
+     cue for where an empty field ends. --color-border-strong stays for decorative outlines. */
+  --color-field-border: #8e7e6a;
+  --color-field-border-hover: #a08f79;
   --color-text: #efe6d8;
   --color-text-muted: #ab9e8c;
   --color-primary: #e8c9a0;

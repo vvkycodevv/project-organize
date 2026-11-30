@@ -17,7 +17,7 @@
   height: 100%;
   padding: 0 12px 0 8px;
   background: var(--color-bg);
-  border: 1px solid var(--color-border-strong);
+  border: 1px solid var(--color-field-border);
   border-radius: var(--radius-md);
   pointer-events: none;
   transition: border-color 120ms var(--ease-out);
@@ -68,7 +68,7 @@
   font-size: 14px;
 }
 .mselect:hover .mselect__face {
-  border-color: #73685a;
+  border-color: var(--color-field-border-hover);
 }
 .mselect__native:focus-visible + .mselect__face,
 .mselect:focus-within .mselect__face {

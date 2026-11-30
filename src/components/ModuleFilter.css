@@ -9,13 +9,13 @@
   height: 44px;
   padding: 0 12px 0 14px;
   background: var(--color-surface-2);
-  border: 1px solid var(--color-border-strong);
+  border: 1px solid var(--color-field-border);
   border-radius: var(--radius-md);
   color: var(--color-text);
   transition: border-color 160ms var(--ease-out);
 }
 .mfilter__trigger:hover {
-  border-color: #73685a;
+  border-color: var(--color-field-border-hover);
 }
 /* Figma: 1.5px primary stroke drawn inside, same size as closed. Browsers snap a 1.5px
    border to 1px, so draw 1px + a 0.5px inset ring and keep the closed padding (no shift). */

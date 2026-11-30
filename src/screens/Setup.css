@@ -25,6 +25,27 @@
   font-size: 24px;
 }
 
+/* Who is signed in, and Sign out: fills the brand bar and sits at its right end (a long email is cut short, never wrapped) */
+.setup__account {
+  flex: 1 1 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  min-width: 0;
+}
+.setup__account-who {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  color: var(--color-text-muted);
+}
+.setup__signout {
+  color: var(--color-text);
+}
+
 /* The card is centred on the whole window (bottom padding mirrors the brand bar). */
 .setup__main {
   flex: 1 0 auto;

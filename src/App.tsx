@@ -2,10 +2,13 @@ import { useEffect } from 'react';
 import { createHashRouter, Navigate, useNavigate, useParams, useSearchParams } from 'react-router';
 // The DOM build of RouterProvider honours navigate(..., { flushSync: true }).
 import { RouterProvider } from 'react-router/dom';
-import { loadScenario } from './state/demo';
+import { loadScenario, type Scenario } from './state/demo';
 import { setState } from './state/store';
 import { markSession } from './state/account';
+import { clearSetupDraft } from './state/setupDraft';
 import { setUi } from './state/ui';
+import { APP_NAME } from './config';
+import { ButtonLink } from './components/Button';
 import { AppShell } from './app/AppShell';
 import { Auth } from './screens/Auth';
 import { Setup } from './screens/Setup';
@@ -54,26 +57,48 @@ const router = createHashRouter([
   { path: '*', element: <Navigate to="/" replace /> },
 ]);
 
+const SCENARIOS: readonly Scenario[] = ['fresh', 'returning', 'empty'];
+
+/** A `to` screen inside the app ("/timeline", "/search?q=risk"); anything else (other sites, "//host") is ignored. */
+function appRoute(to: string | null): string | null {
+  return to && to.startsWith('/') && !/^\/[/\\]/.test(to) ? to : null;
+}
+
 /**
  * Facilitator deep links for test sessions: #/demo/returning?to=/timeline loads a scenario
  * (fresh | returning | empty), signs in the demo student and opens the given screen.
- * Not linked from the app itself.
+ * Not linked from the app itself. An unknown scenario changes nothing and says so.
  */
 function DemoLink() {
   const { scenario } = useParams();
   const [params] = useSearchParams();
   const navigate = useNavigate();
+  const s = SCENARIOS.find((x) => x === scenario);
   useEffect(() => {
-    const s = (['fresh', 'returning', 'empty'] as const).find((x) => x === scenario) ?? 'returning';
+    if (!s) return;
+    clearSetupDraft();
     void loadScenario(s).then(() => {
       setState((st) => ({ ...st, account: { name: st.settings.userName, email: 'lena.meier@stud.hslu.ch' } }));
       markSession();
       setUi({ moduleFilter: 'all', toast: null, owlOverride: null });
-      navigate(params.get('to') ?? (s === 'fresh' ? '/setup' : '/dashboard'), { replace: true });
+      navigate(appRoute(params.get('to')) ?? (s === 'fresh' ? '/setup' : '/dashboard'), { replace: true });
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  return null;
+  if (s) return null;
+  return (
+    <main className="page docnf" style={{ minHeight: '100%' }}>
+      <div className="empty-state docnf__box">
+        <h1 className="empty-state__title">Unknown demo link</h1>
+        <p className="empty-state__text">
+          There is no demo called “{scenario}”. Use fresh, returning or empty, for example #/demo/returning. Nothing was changed.
+        </p>
+        <ButtonLink to="/" variant="secondary">
+          Open {APP_NAME}
+        </ButtonLink>
+      </div>
+    </main>
+  );
 }
 
 function useAppearance() {

@@ -3,7 +3,7 @@
  * (persona Lena, HSLU Autumn 2026, today = Tue 10/11/2026, week 9 of 14).
  */
 import type { AppState, Doc, FileKind, Module, Note, Settings } from './types';
-import { DEFAULT_SETTINGS, emptyState, setState } from './store';
+import { DEFAULT_SETTINGS, emptyState, getState, setState } from './store';
 import { clearAll, putTexts } from '../lib/fileStore';
 import { APP_NAME } from '../config';
 
@@ -226,7 +226,7 @@ function unsortedDemoDocs(): Doc[] {
 
 export type Scenario = 'fresh' | 'returning' | 'empty';
 
-/** Replace everything with a demo scenario. */
+/** Replace everything with a demo scenario. Display preferences belong to the browser and are kept. */
 export async function loadScenario(name: Scenario) {
   try {
     await clearAll();
@@ -234,15 +234,16 @@ export async function loadScenario(name: Scenario) {
     // IndexedDB unavailable (private mode); demo still works without page texts
   }
   const base = emptyState();
+  const { appearance, speechBubbles, cornerOwl } = getState().settings;
   let next: AppState;
   if (name === 'fresh') {
     // Blank onboarding: nothing written in for the student (only the demo name and date for the deep link).
-    next = { ...base, settings: { ...DEFAULT_SETTINGS, userName: DEMO_SETTINGS.userName, demoToday: DEMO_TODAY } };
+    next = { ...base, settings: { ...DEFAULT_SETTINGS, userName: DEMO_SETTINGS.userName, demoToday: DEMO_TODAY, appearance, speechBubbles, cornerOwl } };
   } else {
     next = {
       ...base,
       onboarded: true,
-      settings: { ...DEMO_SETTINGS },
+      settings: { ...DEMO_SETTINGS, appearance, speechBubbles, cornerOwl },
       modules: DEMO_MODULES.map((m) => ({ ...m })),
       docs: name === 'returning' ? [...demoDocs(), ...unsortedDemoDocs()] : [],
     };
