@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
-import { flushSync } from 'react-dom';
+import { createPortal, flushSync } from 'react-dom';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { Button, ButtonLink } from '../components/Button';
 import { DocumentCard, TypeThumb } from '../components/DocumentCard';
@@ -16,6 +16,8 @@ const MAX_TILES = 3;
 const todayFraction = (day: number) => 0.23 + day * 0.115;
 /** Markers in the current week sit 24px beside the today line (Figma 74:2584 vs 59:2400). */
 const NOW_GAP = 24;
+/** Half a file tile plus 2px: markers are kept this far inside the chart, so the first and last week are never cut. */
+const EDGE_INSET = 18;
 
 type Stack = { docs: Doc[]; overflow: number };
 type WeekCol = { week: number; above: Stack; below: Stack; all: Doc[] };
@@ -51,6 +53,20 @@ function weekFromState(st: unknown): number | null {
   return typeof w === 'number' && Number.isInteger(w) ? w : null;
 }
 
+/** The week a drop just filed into: the one holding most of the files still marked new, the later one on a tie. */
+function freshWeek(byWeek: Map<number, Doc[]>): number | null {
+  let best: number | null = null;
+  let most = 0;
+  for (const [w, list] of byWeek) {
+    const n = list.filter((d) => d.isNew).length;
+    if (n && (n > most || (n === most && best !== null && w > best))) {
+      best = w;
+      most = n;
+    }
+  }
+  return best;
+}
+
 /** 2.8 Timeline (144:2722) and 2.8e Timeline / Empty (144:2732). */
 export function Timeline({ active, onPickFiles }: { active: boolean; onPickFiles: () => void }) {
   const state = useAppState();
@@ -64,10 +80,11 @@ export function Timeline({ active, onPickFiles }: { active: boolean; onPickFiles
   // Memoised on the stored arrays, so the week maps below are only rebuilt when documents or modules change.
   const modules = useMemo(() => allModules.filter((m) => !m.archived), [allModules]);
   const filter = modules.some((m) => m.code === ui.moduleFilter) ? ui.moduleFilter : 'all';
-  const all = useMemo(() => {
-    const activeCodes = new Set(modules.map((m) => m.code));
-    return allDocs.filter((d) => d.module && activeCodes.has(d.module));
-  }, [allDocs, modules]);
+  const activeCodes = useMemo(() => new Set(modules.map((m) => m.code)), [modules]);
+  const all = useMemo(() => allDocs.filter((d) => d.module && activeCodes.has(d.module)), [allDocs, activeCodes]);
+  // Filed documents the timeline leaves out because their module is archived.
+  const archivedDocs = allDocs.filter((d) => d.module && !activeCodes.has(d.module)).length;
+  const allArchived = allModules.length > 0 && modules.length === 0;
   const waiting = unsortedDocs(state).length;
   const toFolder = state.settings.unplaceable === 'folder';
   const thisWeek = semesterStart ? semesterWeek(today, semesterStart) : 1;
@@ -93,21 +110,34 @@ export function Timeline({ active, onPickFiles }: { active: boolean; onPickFiles
     });
   }, [byWeek, filter, weeks]);
 
-  // Default selection: the latest week with documents before this one (like the Figma "Week 8" summary).
+  // Default selection: the week a drop just filed into, so the new files are listed; otherwise the latest
+  // week with documents before this one (like the Figma "Week 8" summary).
   // Based on all modules, so the filter keeps the week and only changes the count (prototype filter variables).
+  const fresh = useMemo(() => freshWeek(byWeek), [byWeek]);
   const defaultWeek = useMemo(() => {
+    if (fresh !== null) return fresh;
     const withDocs = [...byWeek.keys()].sort((a, b) => a - b);
     const before = withDocs.filter((w) => w < thisWeek);
     return before.length ? before[before.length - 1] : (withDocs[withDocs.length - 1] ?? clampWeek(thisWeek));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [byWeek, thisWeek]);
+  }, [byWeek, fresh, thisWeek]);
   const [picked, setPicked] = useState<number | null>(() => weekFromState(location.state));
-  // A later navigation that names a week (another "Show on timeline") selects it too.
+  // A later navigation that names a week (another "Show on timeline", the drop toast's View) selects it too.
   const [navKey, setNavKey] = useState(location.key);
   if (navKey !== location.key) {
     setNavKey(location.key);
     const w = weekFromState(location.state);
     if (w !== null) setPicked(w);
+  }
+  // A new drop selects the week its files went to, also over a week picked earlier.
+  const freshIds = all
+    .filter((d) => d.isNew)
+    .map((d) => d.id)
+    .join(' ');
+  const [seenFresh, setSeenFresh] = useState(freshIds);
+  if (seenFresh !== freshIds) {
+    setSeenFresh(freshIds);
+    if (fresh !== null) setPicked(fresh);
   }
   const selectedWeek = clampWeek(picked ?? defaultWeek);
 
@@ -119,9 +149,14 @@ export function Timeline({ active, onPickFiles }: { active: boolean; onPickFiles
 
   const empty = all.length === 0;
   const waitingNote = toFolder ? `${plural(waiting, 'file')} in Unsorted` : `${plural(waiting, 'file')} waiting in Sort Review`;
-  const sub = [semesterName || 'This semester', semesterStatus(today, semesterStart, weeks), empty ? (waiting ? waitingNote : 'No documents yet') : null]
-    .filter(Boolean)
-    .join(' · ');
+  const emptyNote = allArchived
+    ? 'All your modules are archived'
+    : waiting
+      ? waitingNote
+      : archivedDocs
+        ? `${plural(archivedDocs, 'document')} in archived modules`
+        : 'No documents yet';
+  const sub = [semesterName || 'This semester', semesterStatus(today, semesterStart, weeks), empty ? emptyNote : null].filter(Boolean).join(' · ');
 
   const outsideShown = outside.filter((d) => filter === 'all' || d.module === filter);
   const sel = cols[selectedWeek - 1];
@@ -139,6 +174,24 @@ export function Timeline({ active, onPickFiles }: { active: boolean; onPickFiles
   const [live, setLive] = useState('');
   const announce = (week: number, f: string) => setLive(`Week ${week}, ${summaryFor(week, f).replace(/^No /, 'no ')}`);
   const headingRef = useRef<HTMLHeadingElement>(null);
+
+  // "Drop documents" in the empty state goes away once the chosen files land: on the timeline (focus
+  // moves to the week that lists them) or in Sort Review (the empty card changes; focus moves to its
+  // first action), instead of falling back to the top of the page.
+  const pageRef = useRef<HTMLDivElement>(null);
+  const pickedFromEmpty = useRef(false);
+  const pickFromEmpty = () => {
+    pickedFromEmpty.current = true;
+    onPickFiles();
+  };
+  useLayoutEffect(() => {
+    if (!pickedFromEmpty.current) return;
+    const el = document.activeElement;
+    if (el && el !== document.body) return;
+    pickedFromEmpty.current = false;
+    const to = empty ? pageRef.current?.querySelector<HTMLElement>('.tl__empty .btn') : headingRef.current;
+    to?.focus({ preventScroll: true });
+  }, [empty, waiting]);
 
   const selectWeek = (w: number, fromKeyboard: boolean) => {
     if (!fromKeyboard) {
@@ -158,7 +211,7 @@ export function Timeline({ active, onPickFiles }: { active: boolean; onPickFiles
   }, [active, picked, location, navigate]);
 
   return (
-    <div className="page tl">
+    <div className="page tl" ref={pageRef}>
       <header className="page-header tl__header">
         <div className="page-header__titles">
           <h1 className="page-header__title">Timeline</h1>
@@ -188,7 +241,9 @@ export function Timeline({ active, onPickFiles }: { active: boolean; onPickFiles
         empty={empty}
         waiting={waiting}
         toFolder={toFolder}
-        onPickFiles={onPickFiles}
+        allArchived={allArchived}
+        archivedDocs={archivedDocs}
+        onPickFiles={pickFromEmpty}
       />
 
       <div className="visually-hidden" role="status">
@@ -236,6 +291,8 @@ function TimelineArea({
   empty,
   waiting,
   toFolder,
+  allArchived,
+  archivedDocs,
   onPickFiles,
 }: {
   cols: WeekCol[];
@@ -248,11 +305,15 @@ function TimelineArea({
   empty: boolean;
   waiting: number;
   toFolder: boolean;
+  allArchived: boolean;
+  archivedDocs: number;
   onPickFiles: () => void;
 }) {
   const state = useAppState();
+  const scrollRef = useRef<HTMLDivElement>(null);
   const areaRef = useRef<HTMLDivElement>(null);
-  const [hover, setHover] = useState<{ doc: Doc; x: number; y: number; side: 'left' | 'right' } | null>(null);
+  const tipRef = useRef<HTMLDivElement>(null);
+  const [hover, setHover] = useState<{ doc: Doc; el: HTMLElement } | null>(null);
   const tipId = useId();
   const hintId = useId();
   // The card stays while the pointer moves from the tile onto it (WCAG 1.4.13 hoverable)...
@@ -277,7 +338,7 @@ function TimelineArea({
   const inRange = thisWeek >= 1 && thisWeek <= weeks;
   const todayLeft = `${(thisWeek - 1 + todayFrac) * colW}%`;
 
-  // Width of the area (padding box) so current-week markers can sit beside the today line, never on it.
+  // Width of the area so current-week markers can sit beside the today line, never on it.
   const [areaW, setAreaW] = useState(0);
   useLayoutEffect(() => {
     const el = areaRef.current;
@@ -287,8 +348,59 @@ function TimelineArea({
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
-  // Left of the line (as in Figma) when the 32px tile fits inside the column, otherwise right of it.
-  const nowGap = (areaW / weeks) * todayFrac - NOW_GAP - 16 >= 2 ? -NOW_GAP : NOW_GAP;
+  /*
+   * Current-week markers: left of the line (as in Figma) when the 32px tile fits inside the column,
+   * else right of it when that stays clear of the next week's tiles, else left of it when that stays
+   * clear of the previous week's. A column too narrow for any of these (a phone) gets them in its middle.
+   */
+  const colPx = areaW / weeks;
+  const linePx = colPx * todayFrac;
+  const nowLeft =
+    linePx - NOW_GAP - 16 >= 2
+      ? `calc(${todayLeft} - ${NOW_GAP}px)`
+      : linePx + NOW_GAP <= 1.34 * colPx - 36
+        ? `calc(${todayLeft} + ${NOW_GAP}px)`
+        : linePx - NOW_GAP >= 36 - 0.44 * colPx
+          ? `calc(${todayLeft} - ${NOW_GAP}px)`
+          : `${(thisWeek - 0.5) * colW}%`;
+  // An empty chart keeps the window's width (no tiles to make room for); its labels drop the W when the columns get narrow.
+  const shortLabels = colPx > 0 && colPx < 32;
+
+  // On a phone the chart scrolls sideways inside its frame: bring the selected week into view when it is not.
+  useLayoutEffect(() => {
+    const sc = scrollRef.current;
+    if (!sc || sc.scrollWidth <= sc.clientWidth + 1 || !colPx) return;
+    const l = (selectedWeek - 1) * colPx;
+    if (l >= sc.scrollLeft && l + colPx <= sc.scrollLeft + sc.clientWidth) return;
+    sc.scrollLeft = Math.max(0, l + colPx / 2 - sc.clientWidth / 2);
+  }, [selectedWeek, colPx]);
+  // ...and keep the week or file that has keyboard focus wholly in view (focus alone leaves a half-shown one where it is).
+  const reveal = (el: Element) => {
+    const sc = scrollRef.current;
+    if (!sc || sc.scrollWidth <= sc.clientWidth + 1) return;
+    const f = sc.getBoundingClientRect();
+    const from = f.left + sc.clientLeft + 8;
+    const to = f.left + sc.clientLeft + sc.clientWidth - 8;
+    const r = el.getBoundingClientRect();
+    if (r.left < from) sc.scrollLeft -= from - r.left;
+    else if (r.right > to) sc.scrollLeft += r.right - to;
+  };
+
+  // The hover card is drawn over the page (not inside the chart's frame), beside its tile and inside the window.
+  useLayoutEffect(() => {
+    if (!hover) return;
+    const place = () => {
+      if (!hover.el.isConnected) return setHover(null);
+      placeTip(tipRef.current, hover.el, scrollRef.current);
+    };
+    place();
+    window.addEventListener('scroll', place, true);
+    window.addEventListener('resize', place);
+    return () => {
+      window.removeEventListener('scroll', place, true);
+      window.removeEventListener('resize', place);
+    };
+  }, [hover]);
 
   /*
    * The grid is one Tab stop (roving tabindex): Left / Right move between weeks, Up / Down run
@@ -332,17 +444,7 @@ function TimelineArea({
     focusKey(next);
   };
 
-  const showCard = (doc: Doc, el: HTMLElement) => {
-    const area = areaRef.current;
-    if (!area) return;
-    const a = area.getBoundingClientRect();
-    const r = el.getBoundingClientRect();
-    // Absolute children are placed from the padding box, so drop the 1px border.
-    const x0 = a.left + area.clientLeft;
-    const y0 = a.top + area.clientTop;
-    const side = r.left - x0 > 360 ? 'left' : 'right';
-    setHover({ doc, x: side === 'left' ? r.left - x0 : r.right - x0, y: r.top - y0 + r.height / 2, side });
-  };
+  const showCard = (doc: Doc, el: HTMLElement) => setHover({ doc, el });
 
   const renderStack = (col: WeekCol, stack: Stack, where: 'above' | 'below') => {
     if (!stack.docs.length && !stack.overflow) return null;
@@ -394,10 +496,9 @@ function TimelineArea({
       </button>
     ) : null;
     const stem = <span className="tl__stem" style={{ background: color(nearest?.module ?? null) }} />;
-    const left =
-      inRange && col.week === thisWeek
-        ? `calc(${todayLeft} + ${nowGap}px)`
-        : `calc(${(col.week - 1) * colW}% + ${where === 'above' ? 0.34 : 0.56} * ${colW}%)`;
+    const at =
+      inRange && col.week === thisWeek ? nowLeft : `calc(${(col.week - 1) * colW}% + ${where === 'above' ? 0.34 : 0.56} * ${colW}%)`;
+    const left = `clamp(${EDGE_INSET}px, ${at}, calc(100% - ${EDGE_INSET}px))`;
     return (
       <div className={`tl__marker tl__marker--${where}`} style={{ left }}>
         {where === 'above' ? (
@@ -422,118 +523,190 @@ function TimelineArea({
   };
 
   return (
-    <div
-      className={`tl__area${empty ? ' tl__area--empty' : ''}`}
-      ref={areaRef}
-      style={{ '--weeks': weeks, ...(inRange ? { '--today': todayLeft } : {}) } as CSSProperties}
-    >
-      {/* Each week's markers follow its column in the DOM, so screen readers go W1, its files, W2, ... */}
-      <div
-        className="tl__grid"
-        role={empty ? undefined : 'group'}
-        aria-label={empty ? undefined : 'Semester weeks'}
-        aria-describedby={empty ? undefined : hintId}
-        aria-hidden={empty || undefined}
-        onKeyDown={empty ? undefined : onGridKey}
-      >
-        {cols.map((c) => {
-          const key = `week:${c.week}`;
-          return (
-            <Fragment key={c.week}>
-              <button
-                type="button"
-                data-nav={key}
-                className={`tl__col${c.week === thisWeek ? ' tl__col--now' : ''}${c.week === selectedWeek && !empty ? ' tl__col--selected' : ''}`}
-                onClick={(e) => onSelectWeek(c.week, e.detail === 0)}
-                onFocus={() => setCursor(key)}
-                tabIndex={stop(key)}
-                aria-pressed={c.week === selectedWeek}
-                aria-label={`W${c.week}, week ${c.week}, ${c.all.length} ${c.all.length === 1 ? 'document' : 'documents'}`}
-              >
-                <span className="tl__col-label">W{c.week}</span>
-              </button>
-              {!empty && (
-                <div className="tl__markers">
-                  {renderStack(c, c.above, 'above')}
-                  {renderStack(c, c.below, 'below')}
-                </div>
-              )}
-            </Fragment>
-          );
-        })}
-      </div>
-      {!empty && (
-        <p id={hintId} className="visually-hidden">
-          Arrow keys move between weeks and their files
-        </p>
-      )}
-      <div className="tl__axis" />
-      {inRange && (
-        <>
-          <div className="tl__today-line" style={{ left: todayLeft }} />
-          <div className="tl__today-pill" style={{ left: todayLeft }}>
-            Today
-          </div>
-        </>
-      )}
-
-      {hover && (
+    <>
+      <div className="tl__scroll" ref={scrollRef}>
         <div
-          className={`tl__hover tl__hover--${hover.side}`}
-          style={{ left: hover.x, top: hover.y }}
-          role="tooltip"
-          id={tipId}
-          onPointerEnter={cancelClose}
-          onPointerLeave={closeSoon}
+          className={`tl__area${empty ? ' tl__area--empty' : ''}`}
+          ref={areaRef}
+          style={{ '--weeks': weeks, ...(inRange ? { '--today': todayLeft } : {}) } as CSSProperties}
         >
-          <span className="tl__connector" />
-          <div className="tl__hover-card">
-            <TypeThumb kind={hover.doc.kind} color={color(hover.doc.module)} />
-            <span className="tl__hover-info">
-              <span className="tl__hover-title">{hover.doc.title}</span>
-              <span className="tl__hover-meta">
-                {hover.doc.module} · {fmtDate(hover.doc.date)}
-              </span>
-            </span>
+          {/* Each week's markers follow its column in the DOM, so screen readers go W1, its files, W2, ... */}
+          <div
+            className="tl__grid"
+            role={empty ? undefined : 'group'}
+            aria-label={empty ? undefined : 'Semester weeks'}
+            aria-describedby={empty ? undefined : hintId}
+            aria-hidden={empty || undefined}
+            onKeyDown={empty ? undefined : onGridKey}
+            onFocus={empty ? undefined : (e) => reveal(e.target)}
+          >
+            {cols.map((c) => {
+              const key = `week:${c.week}`;
+              return (
+                <Fragment key={c.week}>
+                  <button
+                    type="button"
+                    data-nav={key}
+                    className={`tl__col${c.week === thisWeek ? ' tl__col--now' : ''}${c.week === selectedWeek && !empty ? ' tl__col--selected' : ''}`}
+                    onClick={(e) => onSelectWeek(c.week, e.detail === 0)}
+                    onFocus={() => setCursor(key)}
+                    tabIndex={stop(key)}
+                    aria-pressed={c.week === selectedWeek}
+                    aria-label={`W${c.week}, week ${c.week}, ${c.all.length} ${c.all.length === 1 ? 'document' : 'documents'}`}
+                  >
+                    <span className="tl__col-label">{shortLabels ? c.week : `W${c.week}`}</span>
+                  </button>
+                  {!empty && (
+                    <div className="tl__markers">
+                      {renderStack(c, c.above, 'above')}
+                      {renderStack(c, c.below, 'below')}
+                    </div>
+                  )}
+                </Fragment>
+              );
+            })}
           </div>
-        </div>
-      )}
-
-      {empty && (
-        <div className="tl__empty card">
-          <Owl mood="idle" size={130} />
-          {waiting ? (
+          {!empty && (
+            <p id={hintId} className="visually-hidden">
+              Arrow keys move between weeks and their files
+            </p>
+          )}
+          <div className="tl__axis" />
+          {inRange && (
             <>
-              <h2 className="tl__empty-title">Nothing on your timeline yet</h2>
-              <p className="tl__empty-text">
-                {waiting === 1
-                  ? toFolder
-                    ? '1 file is in Unsorted. Give it a module in Sort Review and it lands on its week.'
-                    : '1 file is waiting in Sort Review. Give it a module and it lands on its week.'
-                  : toFolder
-                    ? `${waiting} files are in Unsorted. Give them a module in Sort Review and they land on their week.`
-                    : `${waiting} files are waiting in Sort Review. Give them a module and they land on their week.`}
-              </p>
-              <div className="tl__empty-actions">
-                <ButtonLink to="/review" variant="primary" tabIndex={interactive ? 0 : -1}>
-                  Review
-                </ButtonLink>
-                <Button onClick={onPickFiles} tabIndex={interactive ? 0 : -1}>
-                  Drop documents
-                </Button>
+              <div className="tl__today-line" style={{ left: todayLeft }} />
+              {/* The chip stays whole at the chart's edges (Monday of week 1, the last weekend); the line does not move. */}
+              <div className="tl__today-pill" style={{ left: `clamp(32px, ${todayLeft}, calc(100% - 32px))` }}>
+                Today
               </div>
             </>
-          ) : (
-            <>
-              <h2 className="tl__empty-title">Your timeline is still empty</h2>
-              <p className="tl__empty-text">Drop a few files and each one lands on the week it belongs to</p>
-              <Button variant="primary" onClick={onPickFiles} tabIndex={interactive ? 0 : -1}>
-                Drop documents
-              </Button>
-            </>
+          )}
+
+          {empty && (
+            <div className="tl__empty card">
+              <Owl mood="idle" size={130} />
+              {allArchived ? (
+                <>
+                  <h2 className="tl__empty-title">All your modules are archived</h2>
+                  <p className="tl__empty-text">Unarchive a module in Settings and its documents come back to the timeline</p>
+                  <ButtonLink to="/settings" variant="primary" tabIndex={interactive ? 0 : -1}>
+                    Open Settings
+                  </ButtonLink>
+                </>
+              ) : waiting ? (
+                <>
+                  <h2 className="tl__empty-title">Nothing on your timeline yet</h2>
+                  <p className="tl__empty-text">
+                    {waiting === 1
+                      ? toFolder
+                        ? '1 file is in Unsorted. Give it a module in Sort Review and it lands on its week.'
+                        : '1 file is waiting in Sort Review. Give it a module and it lands on its week.'
+                      : toFolder
+                        ? `${waiting} files are in Unsorted. Give them a module in Sort Review and they land on their week.`
+                        : `${waiting} files are waiting in Sort Review. Give them a module and they land on their week.`}
+                  </p>
+                  <div className="tl__empty-actions">
+                    <ButtonLink to="/review" variant="primary" tabIndex={interactive ? 0 : -1}>
+                      Review
+                    </ButtonLink>
+                    <Button onClick={onPickFiles} tabIndex={interactive ? 0 : -1}>
+                      Drop documents
+                    </Button>
+                  </div>
+                </>
+              ) : archivedDocs ? (
+                <>
+                  <h2 className="tl__empty-title">Nothing on your timeline yet</h2>
+                  <p className="tl__empty-text">
+                    {archivedDocs === 1 ? 'Your only document is in an archived module.' : `Your ${archivedDocs} documents are in archived modules.`} Unarchive
+                    a module in Settings to bring its documents back here, or drop new files.
+                  </p>
+                  <div className="tl__empty-actions">
+                    <Button variant="primary" onClick={onPickFiles} tabIndex={interactive ? 0 : -1}>
+                      Drop documents
+                    </Button>
+                    <ButtonLink to="/settings" tabIndex={interactive ? 0 : -1}>
+                      Open Settings
+                    </ButtonLink>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <h2 className="tl__empty-title">Your timeline is still empty</h2>
+                  <p className="tl__empty-text">Drop a few files and each one lands on the week it belongs to</p>
+                  <Button variant="primary" onClick={onPickFiles} tabIndex={interactive ? 0 : -1}>
+                    Drop documents
+                  </Button>
+                </>
+              )}
+            </div>
           )}
         </div>
-      )}
-    </div>
+      </div>
+
+      {hover &&
+        interactive &&
+        createPortal(
+          <div className="tl__hover" ref={tipRef} role="tooltip" id={tipId} onPointerEnter={cancelClose} onPointerLeave={closeSoon}>
+            <span className="tl__connector" />
+            <div className="tl__hover-card">
+              <TypeThumb kind={hover.doc.kind} color={color(hover.doc.module)} />
+              <span className="tl__hover-info">
+                <span className="tl__hover-title">{hover.doc.title}</span>
+                <span className="tl__hover-meta">
+                  {hover.doc.module} · {fmtDate(hover.doc.date)}
+                </span>
+              </span>
+            </div>
+          </div>,
+          document.body,
+        )}
+    </>
   );
+}
+
+/** Space kept between the hover card and the window edge, and the connector's length. */
+const TIP_EDGE = 8;
+const TIP_GAP = 16;
+
+/**
+ * Place the hover card beside its tile: on the left when it fits there, else on the right, else
+ * (a narrow window) under the tile or above it. It is kept inside the page area (below the top bar,
+ * inside the window), and its connector keeps pointing at the tile. Hidden while the tile is scrolled
+ * out of sight, sideways in the chart's frame or out of the page area.
+ */
+function placeTip(tip: HTMLElement | null, tile: HTMLElement, frame: HTMLElement | null) {
+  const card = tip?.querySelector<HTMLElement>('.tl__hover-card');
+  const line = tip?.querySelector<HTMLElement>('.tl__connector');
+  if (!tip || !card || !line) return;
+  const r = tile.getBoundingClientRect();
+  const f = frame?.getBoundingClientRect();
+  const page = document.getElementById('main')?.getBoundingClientRect();
+  const vw = document.documentElement.clientWidth;
+  const top = Math.max(0, page?.top ?? 0) + TIP_EDGE;
+  const bottom = Math.min(document.documentElement.clientHeight, page?.bottom ?? Infinity) - TIP_EDGE;
+  const outOfSight = (f && (r.right <= f.left || r.left >= f.right)) || r.bottom <= top - TIP_EDGE || r.top >= bottom + TIP_EDGE;
+  tip.style.visibility = outOfSight ? 'hidden' : '';
+  const cx = r.left + r.width / 2;
+  const cy = r.top + r.height / 2;
+  const cw = card.offsetWidth;
+  const ch = card.offsetHeight;
+  const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(v, hi));
+  const set = (el: HTMLElement, left: number, y: number) => {
+    el.style.left = `${Math.round(left)}px`;
+    el.style.top = `${Math.round(y)}px`;
+  };
+  const roomLeft = r.left - TIP_GAP - TIP_EDGE;
+  const roomRight = vw - r.right - TIP_GAP - TIP_EDGE;
+  if (roomLeft >= cw || roomRight >= cw) {
+    const onLeft = roomLeft >= cw;
+    tip.dataset.side = onLeft ? 'left' : 'right';
+    set(line, onLeft ? r.left - TIP_GAP : r.right, cy - 1);
+    set(card, onLeft ? r.left - TIP_GAP - cw : r.right + TIP_GAP, clamp(cy - ch / 2, top, bottom - ch));
+    return;
+  }
+  const below = bottom - r.bottom - TIP_GAP >= ch || bottom - r.bottom > r.top - top;
+  tip.dataset.side = below ? 'below' : 'above';
+  set(line, cx - 1, below ? r.bottom : r.top - TIP_GAP);
+  set(card, clamp(cx - cw / 2, TIP_EDGE, vw - TIP_EDGE - cw), below ? r.bottom + TIP_GAP : r.top - TIP_GAP - ch);
 }

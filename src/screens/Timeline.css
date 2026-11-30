@@ -37,17 +37,31 @@
   }
 }
 
-.tl__area {
-  --head: 47px;
-  --axis: calc(var(--head) + (100% - var(--head)) / 2);
+/* The chart's frame. When the window is too narrow for every week column (a phone), the chart
+   scrolls sideways inside it; the page itself never does. */
+.tl__scroll {
   position: relative;
   z-index: 2;
   flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
   min-height: 440px;
   background: var(--color-surface);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-2xl);
-  overflow: hidden;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-border-strong) transparent;
+}
+.tl__area {
+  --head: 47px;
+  --axis: calc(var(--head) + (100% - var(--head)) / 2);
+  position: relative;
+  flex: 1 0 auto;
+  /* A week column is never narrower than 44px, so the 32px file tiles of two weeks never overlap. */
+  min-width: calc(var(--weeks) * 44px);
 }
 
 /* Week columns with the header strip */
@@ -244,18 +258,16 @@
   color: var(--color-text);
 }
 
-/* Hover card (Document Card with primary border) and 16px connector */
+/* Hover card (Document Card with primary border) and 16px connector. Drawn over the page, outside
+   the chart's frame, so it is never cut; Timeline.tsx places both parts beside the tile (placeTip). */
 .tl__hover {
-  position: absolute;
-  z-index: 5;
-  display: flex;
-  align-items: center;
-  transform: translateY(-50%);
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 45;
+  width: 0;
+  height: 0;
   animation: tl-hover-in 140ms var(--ease-out);
-}
-.tl__hover--left {
-  flex-direction: row-reverse;
-  transform: translate(-100%, -50%);
 }
 @keyframes tl-hover-in {
   from {
@@ -263,16 +275,22 @@
   }
 }
 .tl__connector {
+  position: absolute;
   width: 16px;
   height: 2px;
   background: var(--color-primary);
-  flex-shrink: 0;
+}
+.tl__hover[data-side='above'] .tl__connector,
+.tl__hover[data-side='below'] .tl__connector {
+  width: 2px;
+  height: 16px;
 }
 .tl__hover-card {
+  position: absolute;
   display: flex;
   align-items: center;
   gap: 16px;
-  width: 320px;
+  width: min(320px, calc(100vw - 16px));
   padding: 12px 16px;
   background: var(--color-surface);
   border: 1px solid var(--color-primary-border);
@@ -324,6 +342,7 @@
 .tl__area--empty {
   display: flex;
   align-items: center;
+  min-width: 0;
   padding: calc(var(--head) + 16px) 0 16px;
 }
 .tl__empty {
@@ -358,7 +377,7 @@
   gap: 10px;
 }
 @media (max-width: 1100px) {
-  .tl__area {
+  .tl__scroll {
     min-height: 400px;
   }
   .tl__col-label {

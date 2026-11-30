@@ -5,6 +5,9 @@
 }
 
 /* Header (44:1641): module dot centred on the title line (Dot Wrap 16 x 57, dot at y 17.5) */
+.module-view__header .page-header__title {
+  border-radius: 4px;
+}
 .module-view__dot {
   flex-shrink: 0;
   align-self: flex-start;
@@ -106,11 +109,13 @@
 
 .module-view__stats {
   display: flex;
+  flex-wrap: wrap;
   gap: 12px;
 }
+/* As narrow as its longest word: on a phone the third stat moves to its own row before a word breaks. */
 .module-view__stat {
   flex: 1 1 0;
-  min-width: 0;
+  min-width: min-content;
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -125,9 +130,8 @@
   font-size: 24px;
   color: var(--color-text);
 }
-/* Wraps ("weeks with / files") when the panel is narrower than in Figma instead of being cut off. */
+/* Wraps between words ("weeks with / files") when the panel is narrower than in Figma, never inside one. */
 .module-view__stat-label {
-  overflow-wrap: break-word;
   font-size: 12px;
   color: var(--color-text-muted);
 }
@@ -356,10 +360,13 @@
   }
   .module-view__tools {
     flex: 1 1 100%;
+    min-width: 0;
   }
+  /* Both need min-width 0: the search field shrinks so the List / Grid switch stays on screen. */
   .module-view__tools .module-view__search {
     flex: 1 1 auto;
     width: auto;
+    min-width: 0;
   }
   .module-view__grid--grid {
     grid-template-columns: minmax(0, 1fr);

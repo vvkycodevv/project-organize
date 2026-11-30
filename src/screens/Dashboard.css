@@ -23,6 +23,28 @@
   grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
   gap: 16px;
 }
+.dash__module-cards:empty {
+  display: none;
+}
+/* Every module archived: one quiet line with the way back, in the place of the module cards */
+.dash__archived {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 16px;
+  padding: 16px;
+  border: 1px dashed var(--color-border-strong);
+  border-radius: var(--radius-md);
+}
+.dash__archived-text {
+  flex: 1 1 200px;
+  font-size: 14px;
+  font-weight: 500;
+}
+.dash__recent-none {
+  font-size: 14px;
+  color: var(--color-text-muted);
+}
 .dash__module-card {
   display: flex;
   flex-direction: column;
