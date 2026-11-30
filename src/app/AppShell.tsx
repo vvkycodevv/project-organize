@@ -18,7 +18,8 @@ import { Icon } from '../components/Icon';
 function canonicalPath(path: string): string {
   const parts = path.split('/');
   parts[1] = parts[1].toLowerCase();
-  if (parts[1] === 'doc' && parts.length === 4) parts[3] = parts[3].toLowerCase();
+  // "/doc/:id/details", also with the trailing slash the router accepts ("/doc/:id/Details/").
+  if (parts[1] === 'doc' && parts.length >= 4) parts[3] = parts[3].toLowerCase();
   return parts.join('/');
 }
 

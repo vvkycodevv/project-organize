@@ -60,30 +60,125 @@ export function emptyState(): AppState {
   return { version: 1, libraryId: uid('lib'), onboarded: false, settings: { ...DEFAULT_SETTINGS }, modules: [], docs: [] };
 }
 
-function isAccount(a: unknown): a is Account {
-  const o = a as Partial<Account> | null;
-  return !!o && typeof o === 'object' && typeof o.name === 'string' && typeof o.email === 'string';
+// ---------- reading what is saved ----------
+// The key may hold anything: a damaged save, or another app on the same site. What does not have the shape the
+// screens rely on is left out, so it cannot stop the app from opening.
+
+type Check = (v: unknown) => boolean;
+const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+const isString: Check = (v) => typeof v === 'string';
+const isNumber: Check = (v) => typeof v === 'number';
+const isBoolean: Check = (v) => typeof v === 'boolean';
+const fits = (o: Record<string, unknown>, fields: Record<string, Check>) => Object.entries(fields).every(([k, ok]) => ok(o[k]));
+
+const MODULE_FIELDS: Record<string, Check> = { code: isString, name: isString, color: isString };
+const NOTE_FIELDS: Record<string, Check> = {
+  id: isString,
+  text: isString,
+  createdAt: isString,
+  page: (v) => v === null || isNumber(v),
+  quote: (v) => v === undefined || isString(v),
+};
+const DOC_FIELDS: Record<string, Check> = {
+  id: isString,
+  title: isString,
+  kind: isString,
+  module: (v) => v === null || isString(v),
+  date: isString,
+  fileName: isString,
+  size: isNumber,
+  pages: isNumber,
+  droppedAt: isString,
+  addedAt: isNumber,
+  confirmed: isBoolean,
+  reason: isString,
+  hasFile: isBoolean,
+  guesses: Array.isArray,
+  notes: Array.isArray,
+};
+/** Optional document fields: one of another type is dropped, the document kept. */
+const DOC_OPTIONAL: Record<string, Check> = {
+  dateSource: isString,
+  lastOpenedAt: isString,
+  lastOpenedTs: isNumber,
+  dateWeek: isNumber,
+  hash: isString,
+  firstText: isString,
+  highlights: (v) => Array.isArray(v) && v.every(isNumber),
+  isNew: isBoolean,
+};
+
+function readModule(v: unknown): Module | null {
+  if (!isObject(v) || !fits(v, MODULE_FIELDS)) return null;
+  const m = { ...v };
+  if (m.archived !== undefined && !isBoolean(m.archived)) delete m.archived;
+  return m as unknown as Module;
 }
 
-/** Saved JSON to state, as stored (the "· new" flags included). Anything else under the key reads as no library. */
+function readDoc(v: unknown): Doc | null {
+  if (!isObject(v) || !fits(v, DOC_FIELDS)) return null;
+  const d: Record<string, unknown> = {
+    ...v,
+    guesses: (v.guesses as unknown[]).filter((g) => isObject(g) && isString(g.code) && isNumber(g.score)),
+    notes: (v.notes as unknown[]).filter((n) => isObject(n) && fits(n, NOTE_FIELDS)),
+  };
+  for (const [k, ok] of Object.entries(DOC_OPTIONAL)) if (d[k] !== undefined && !ok(d[k])) delete d[k];
+  return d as unknown as Doc;
+}
+
+/** Saved settings over the defaults: a setting of another type than its default keeps the default. */
+function readSettings(v: unknown): Settings {
+  const out: Record<string, unknown> = { ...DEFAULT_SETTINGS, ...(isObject(v) ? v : {}) };
+  for (const [k, d] of Object.entries(DEFAULT_SETTINGS)) if (typeof out[k] !== typeof d) out[k] = d;
+  if (out.demoToday !== undefined && !isString(out.demoToday)) delete out.demoToday;
+  return out as unknown as Settings;
+}
+
+/** The tabs' save marks ([save, at]); anything else in them is left out. */
+function readSeen(v: unknown): AppState['seen'] {
+  if (!isObject(v)) return undefined;
+  const seen: NonNullable<AppState['seen']> = {};
+  for (const [tab, e] of Object.entries(v)) if (Array.isArray(e) && isNumber(e[0]) && isNumber(e[1])) seen[tab] = [e[0], e[1]];
+  return seen;
+}
+
+function isAccount(a: unknown): a is Account {
+  return isObject(a) && isString(a.name) && isString(a.email) && (a.id === undefined || isString(a.id));
+}
+
+/**
+ * Saved JSON to state, as stored (the "· new" flags included). Anything else under the key reads as no library,
+ * and a module, document or note that cannot be read is left out.
+ */
 function parse(raw: string | null): AppState {
   try {
     if (!raw) return emptyState();
+    const parsed: unknown = JSON.parse(raw);
+    if (!isObject(parsed) || parsed.version !== 1 || !Array.isArray(parsed.docs) || !Array.isArray(parsed.modules)) {
+      return emptyState();
+    }
     // `writes` was an earlier form of `seen`: drop it.
-    const { writes, ...parsed } = JSON.parse(raw) as AppState & { writes?: unknown };
+    const { writes, ...rest } = parsed;
     void writes;
-    if (parsed.version !== 1 || !Array.isArray(parsed.docs) || !Array.isArray(parsed.modules)) return emptyState();
-    const saved = typeof parsed.libraryId === 'string';
-    const settings = { ...DEFAULT_SETTINGS, ...(typeof parsed.settings === 'object' ? parsed.settings : {}) };
+    const saved = isString(rest.libraryId);
+    const settings = readSettings(rest.settings);
     // Saves from before library ids stored Dark whether or not anyone chose it (it was the default then).
     if (!saved && settings.appearance === 'dark') settings.appearance = 'system';
-    return {
-      ...parsed,
+    const seen = readSeen(rest.seen);
+    const state: AppState = {
+      ...(rest as unknown as AppState),
+      version: 1,
       // Libraries saved before ids existed get the same fixed id in every tab.
-      libraryId: saved ? parsed.libraryId : 'lib_saved',
-      account: hasSession() && isAccount(parsed.account) ? parsed.account : undefined,
+      libraryId: saved ? (rest.libraryId as string) : 'lib_saved',
+      onboarded: rest.onboarded === true,
+      account: hasSession() && isAccount(rest.account) ? rest.account : undefined,
       settings,
+      modules: parsed.modules.map(readModule).filter((m) => m !== null),
+      docs: parsed.docs.map(readDoc).filter((d) => d !== null),
     };
+    if (seen) state.seen = seen;
+    else delete state.seen;
+    return state;
   } catch {
     return emptyState();
   }
