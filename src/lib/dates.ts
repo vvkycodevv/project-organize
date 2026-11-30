@@ -112,6 +112,13 @@ export function weekRange(week: number, semesterStart: string): [string, string]
   return [s, addDays(s, 6)];
 }
 
+/** Where today falls in the semester, as the main views say it: "Week 3 of 14", "Semester starts soon" or "Semester finished". */
+export function semesterStatus(today: string, semesterStart: string, weeks: number): string {
+  if (!semesterStart) return '';
+  const w = semesterWeek(today, semesterStart);
+  return w < 1 ? 'Semester starts soon' : w > weeks ? 'Semester finished' : `Week ${w} of ${weeks}`;
+}
+
 export const WEEKDAYS_SHORT = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
 export function dayOfWeek(iso: string): number {

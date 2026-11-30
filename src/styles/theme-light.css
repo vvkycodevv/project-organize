@@ -93,8 +93,9 @@
 :root[data-theme='light'] .text-link--primary:hover {
   color: var(--color-primary-text-hover);
 }
-:root[data-theme='light'] a.doc-card:hover,
-:root[data-theme='light'] button.doc-card:hover,
+/* A freshly sorted ("new") card keeps its primary tint on hover and deepens it (DocumentCard.css) */
+:root[data-theme='light'] a.doc-card:not(.doc-card--new):hover,
+:root[data-theme='light'] button.doc-card:not(.doc-card--new):hover,
 :root[data-theme='light'] .doc-card--selected {
   background: #f7f0e5;
 }
@@ -150,9 +151,7 @@
 :root[data-theme='light'] .chip__dot,
 :root[data-theme='light'] .module-dot,
 :root[data-theme='light'] .mfilter__dot,
-:root[data-theme='light'] .mselect__dot,
-:root[data-theme='light'] .dash__module-dot,
-:root[data-theme='light'] .dash__day-dot {
+:root[data-theme='light'] .mselect__dot {
   box-shadow: inset 0 0 0 1px rgba(46, 40, 34, 0.16);
 }
 /* Type thumbs: the 8 % module tint all but disappears on paper; outline them in their own ink */

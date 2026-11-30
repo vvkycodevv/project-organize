@@ -197,7 +197,8 @@
   color: var(--color-text-muted);
 }
 .sort-review__path-code {
-  flex: 0 0 56px;
+  flex: 0 0 auto;
+  min-width: 56px;
   overflow: hidden;
   text-overflow: ellipsis;
   font-family: var(--font-mono);

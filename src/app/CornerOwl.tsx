@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Owl } from '../components/Owl/Owl';
 import { SpeechBubble } from '../components/SpeechBubble';
 import { hasFiles } from '../components/DropZone';
@@ -17,21 +17,41 @@ export function CornerOwl() {
   const ui = useUi();
   const { speechBubbles, cornerOwl } = useStore((s) => ({ speechBubbles: s.settings.speechBubbles, cornerOwl: s.settings.cornerOwl }));
   const input = useRef<HTMLInputElement>(null);
+  const wrap = useRef<HTMLDivElement>(null);
+  const ring = useRef<HTMLButtonElement>(null);
   const [over, setOver] = useState(false);
   const cfg = ui.owlOverride ?? ui.owl;
   const covering = useCoversContent(speechBubbles && !!cfg.message, cornerOwl && !ui.owl.hidden && ui.overlay === 'none');
+  const away = ui.overlay !== 'none';
+
+  // While the owl is away (in the centre, eating) the corner one is inert. If it had focus (its file
+  // picker was used), focus waits on the page and comes back to the owl when the meal is over.
+  const refocus = useRef(false);
+  useLayoutEffect(() => {
+    if (away) {
+      if (wrap.current?.contains(document.activeElement)) {
+        refocus.current = true;
+        document.getElementById('main')?.focus({ preventScroll: true });
+      }
+    } else if (refocus.current) {
+      refocus.current = false;
+      const el = document.activeElement;
+      // Only if nothing else took focus in the meantime.
+      if (!el || el === document.body || el.id === 'main') ring.current?.focus({ preventScroll: true });
+    }
+  }, [away]);
 
   if (!cornerOwl || ui.owl.hidden) return null;
-  const away = ui.overlay !== 'none';
   // While page content continues under the corner, tuck the owl away (no bubble, smaller) so it
   // never sits on top of buttons. Post-drop messages still show in full.
   const compact = covering && !ui.owlOverride;
 
   return (
-    <div className={`corner-owl${away ? ' corner-owl--away' : ''}${compact ? ' corner-owl--compact' : ''}`} aria-hidden={away || undefined}>
+    <div ref={wrap} className={`corner-owl${away ? ' corner-owl--away' : ''}${compact ? ' corner-owl--compact' : ''}`} inert={away}>
       {/* Not a live region: route changes are announced by focus and title, drop results by the toast. */}
       {speechBubbles && cfg.message && !compact && <SpeechBubble className="corner-owl__bubble">{cfg.message}</SpeechBubble>}
       <button
+        ref={ring}
         type="button"
         className={`corner-owl__ring${over ? ' corner-owl__ring--over' : ''}`}
         aria-label="Add documents: drop files on the owl or click to choose files"
@@ -122,6 +142,13 @@ function useCoversContent(withBubble: boolean, enabled: boolean): boolean {
     check();
     main.addEventListener('scroll', check, { passive: true });
     window.addEventListener('resize', check);
+    // Slides and fades (the Dashboard / Timeline switch) move content without a resize or a DOM change:
+    // measure again once they end. Owls on the page animate on their own and never move content.
+    const onTransition = (e: Event) => {
+      if (!(e.target instanceof Element && e.target.closest('.owl'))) check();
+    };
+    main.addEventListener('transitionend', onTransition);
+    main.addEventListener('transitioncancel', onTransition);
     const ro = new ResizeObserver(check);
     ro.observe(main);
     // Owls on the page animate by changing styles: those changes never move content, so skip them.
@@ -136,6 +163,8 @@ function useCoversContent(withBubble: boolean, enabled: boolean): boolean {
       window.clearTimeout(late);
       main.removeEventListener('scroll', check);
       window.removeEventListener('resize', check);
+      main.removeEventListener('transitionend', onTransition);
+      main.removeEventListener('transitioncancel', onTransition);
       ro.disconnect();
       mo.disconnect();
     };
