@@ -1,0 +1,144 @@
+.drop-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  pointer-events: none;
+}
+.drop-overlay__dim {
+  position: absolute;
+  inset: 0;
+  background: rgba(46, 40, 34, 0.74);
+  opacity: 0;
+  transition: opacity 300ms var(--ease-out);
+}
+/* Drop Anywhere Border: 3px dashed primary, 20px radius, 24px in, below the top bar */
+.drop-overlay__border {
+  position: absolute;
+  top: calc(var(--topbar-h) + 16px);
+  left: 24px;
+  right: 24px;
+  bottom: 24px;
+  border: 3px dashed var(--color-primary);
+  border-radius: 20px;
+  opacity: 0;
+  transform: scale(0.985);
+  transition:
+    opacity 300ms var(--ease-out),
+    transform 300ms var(--ease-out);
+}
+.drop-overlay--center .drop-overlay__dim,
+.drop-overlay--center .drop-overlay__border {
+  opacity: 1;
+  transform: none;
+}
+
+/* Owl: starts on the corner owl (100px, 46px from the corner) and travels to the centre at 320px. */
+.drop-owl {
+  position: fixed;
+  left: calc(50% - 160px);
+  top: calc(50% - 160px + 30px);
+  width: 320px;
+  height: 320px;
+  transform-origin: 50% 50%;
+  transform: translate(calc(50vw - 96px), calc(50vh - 30px - 96px)) scale(0.3125);
+  transition: transform 300ms var(--ease-out);
+}
+.drop-owl--center {
+  transform: none;
+}
+.drop-overlay--leave .drop-owl {
+  transition-duration: 320ms;
+}
+/* 2.5a bubble (44:2570): 226 x 70 at 15px left of the owl, fixed 186px text box.
+   2.5b bubble (44:2786): right edge 67px into the owl, 72px down. Smart Animate 300 ms ease-out between them. */
+.drop-owl__bubble {
+  position: absolute;
+  right: calc(100% + 15px);
+  top: 23px;
+  width: max-content;
+  opacity: 0;
+  transition:
+    opacity 200ms var(--ease-out) 120ms,
+    transform 300ms var(--ease-out);
+}
+.drop-owl__bubble:not(.drop-owl__bubble--eating) .bubble__text {
+  width: 186px;
+}
+.drop-owl__bubble--eating {
+  /* right: calc(100% - 67px); top: 72px in Figma, reached by transform from the hungry position */
+  transform: translate(82px, 49px);
+}
+.drop-owl--center .drop-owl__bubble {
+  opacity: 1;
+}
+
+/* Dragged Document (44:2575): 72 x 92 paper, 1.5px #736352 border, 6px radius */
+.drag-stack {
+  position: fixed;
+  left: 0;
+  top: 0;
+}
+.dragged-doc {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 72px;
+  height: 92px;
+  background: var(--color-paper);
+  border: 1.5px solid #736352;
+  border-radius: 6px;
+  font-family: var(--font-mono);
+  font-weight: 600;
+  font-size: 11px;
+  color: #736352;
+}
+.drag-count {
+  position: absolute;
+  left: 16px;
+  top: -83px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 14px;
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* Eating: files fly into the beak one by one, shrinking as they go */
+.fly-layer {
+  position: fixed;
+  inset: 0;
+}
+.dragged-doc--fly {
+  left: 0;
+  top: 0;
+  opacity: 0;
+  animation: fly-in 640ms cubic-bezier(0.5, 0, 0.75, 0.4) forwards;
+}
+@keyframes fly-in {
+  0% {
+    opacity: 1;
+    transform: translate(calc(var(--fx) - 50px), calc(var(--fy) - 70px)) scale(1) rotate(-6deg);
+  }
+  70% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(calc(50vw - 36px), calc(50vh + 30px + 13px - 46px)) scale(0.18) rotate(8deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .drop-owl,
+  .drop-overlay__dim,
+  .drop-overlay__border {
+    transition: none;
+  }
+}

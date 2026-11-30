@@ -1,0 +1,73 @@
+/*
+ * Design tokens from Figma, collection "Theme", mode "Latte Dark".
+ * Names mirror the Figma variables (color/bg -> --color-bg, color/module/PRG -> --module-prg).
+ */
+:root {
+  color-scheme: dark;
+
+  --color-bg: #2e2822;
+  --color-surface: #3a332b;
+  --color-surface-2: #453d34;
+  --color-border: #4e463c;
+  --color-border-strong: #62584c;
+  --color-text: #efe6d8;
+  --color-text-muted: #ab9e8c;
+  --color-primary: #e8c9a0;
+  /* Primary as a 1-2px state line (selected, today, needs review). Same as primary here;
+     the light theme deepens it so the line still reads on paper-coloured surfaces. */
+  --color-primary-border: #e8c9a0;
+  --color-on-primary: #1e1a16;
+  --color-accent: #9fb89a;
+  --color-mascot: #e8a86a;
+  --color-paper: #f3ece0;
+
+  --module-itprb: #e8c9a0;
+  --module-prg: #9fb89a;
+  --module-math: #e8a86a;
+  --module-acct: #8fb3d9;
+  --module-bcom: #d49ab0;
+
+  /* Tints used repeatedly in the screens */
+  --primary-tint-08: rgba(232, 201, 160, 0.08);
+  --primary-tint-14: rgba(232, 201, 160, 0.14);
+  --primary-tint-16: rgba(232, 201, 160, 0.16);
+  --surface-2-60: rgba(69, 61, 52, 0.6);
+  --avatar-bg: rgba(159, 184, 154, 0.25);
+  /* Selected option in a segmented control: one surface step up from the sunken track */
+  --segment-on: var(--color-surface-2);
+  --segment-on-edge: inset 0 0 0 1px var(--color-border-strong), inset 0 1px 0 rgba(239, 230, 216, 0.06);
+  --danger: #e08a7a;
+
+  /* Type */
+  --font-display: 'Fraunces Variable', 'Fraunces', Georgia, serif;
+  --font-sans: 'DM Sans Variable', 'DM Sans', system-ui, sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
+  --font-mascot: 'Fredoka Variable', 'Fredoka', 'DM Sans Variable', sans-serif;
+
+  /* Radii */
+  --radius-sm: 8px;
+  --radius-md: 10px;
+  --radius-lg: 12px;
+  --radius-xl: 14px;
+  --radius-2xl: 16px;
+  --radius-3xl: 20px;
+  --radius-pill: 999px;
+
+  /* Layout: 64px at 1920 wide, shrinking on smaller windows */
+  --page-x: clamp(20px, 3.34vw, 64px);
+  --topbar-h: 68px;
+
+  /* Motion. Durations follow the Figma prototype. The UI curve is a firm ease-out
+     (quick start, long settle), so state changes feel immediate without snapping;
+     exits use --ease-in and run shorter than entrances. The owl keeps Figma's own curves. */
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in: cubic-bezier(0.4, 0, 1, 1);
+  --ease-in-out: cubic-bezier(0.42, 0, 0.58, 1);
+  --dur-nav: 300ms;
+  --dur-tab: 450ms;
+  --dur-menu: 160ms;
+
+  --shadow-menu: 0 16px 40px 0 rgba(0, 0, 0, 0.45);
+  --shadow-bubble: 4px 5px 0 rgba(0, 0, 0, 0.45);
+  --focus-ring: 0 0 0 2px var(--color-bg), 0 0 0 4px var(--color-primary);
+}

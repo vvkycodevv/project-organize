@@ -1,0 +1,226 @@
+.shell {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+.shell__main {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  /* Keyboard focus scrolls elements clear of the corner owl */
+  scroll-padding-bottom: 140px;
+}
+.shell__main:focus-visible {
+  box-shadow: none;
+}
+
+/* Prototype navigation: Dissolve / Smart Animate, 300 ms ease-out.
+   Only between screens; the first screen after a load is shown at once. */
+.page-dissolve {
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+.page-dissolve--in {
+  animation: page-in var(--dur-nav) var(--ease-out);
+}
+@keyframes page-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* Standard page frame: 40px top, 64px sides (scales down), room for the corner owl */
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 40px var(--page-x) 184px;
+}
+.page--fit {
+  padding-bottom: 40px;
+}
+.page-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.page-header__titles {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1;
+  min-width: 0;
+}
+.page-header__title {
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-variation-settings: 'SOFT' 0, 'WONK' 1;
+  font-size: 28px;
+  line-height: 35px;
+  color: var(--color-text);
+}
+.page-header__sub {
+  font-size: 14px;
+  color: var(--color-text-muted);
+}
+.section-title {
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-variation-settings: 'SOFT' 0, 'WONK' 1;
+  font-size: 20px;
+  color: var(--color-text);
+}
+.text-link {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--color-text-muted);
+  border-radius: 4px;
+  transition: color 120ms var(--ease-out);
+  white-space: nowrap;
+}
+.text-link:hover {
+  color: var(--color-text);
+}
+.text-link--primary {
+  color: var(--color-primary);
+  font-size: 13px;
+}
+.text-link--primary:hover {
+  color: #f3dcbd;
+}
+.card {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-2xl);
+}
+
+/* Live region that hosts the toast; stays mounted so announcements are read */
+.toast-region {
+  position: fixed;
+  left: 0;
+  bottom: 0;
+  width: 0;
+  height: 0;
+}
+
+/* Toast (44:2977): primary pill, 14/20 padding, 20 gap, 46px tall, bottom centre, no shadow */
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: 48px;
+  z-index: 55;
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  padding: 14px 20px;
+  border-radius: var(--radius-md);
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+  font-size: 14px;
+  white-space: nowrap;
+  max-width: calc(100vw - 32px);
+  transform: translateX(-50%);
+  animation: toast-in 380ms var(--ease-out);
+}
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 12px);
+  }
+}
+.toast--leaving {
+  animation: toast-out 160ms var(--ease-in) forwards;
+}
+@keyframes toast-out {
+  to {
+    opacity: 0;
+    transform: translate(-50%, 6px);
+  }
+}
+.toast__text {
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* Padding gives the focus ring room; the negative margin keeps the Figma geometry */
+.toast__action {
+  font-weight: 600;
+  color: var(--color-on-primary);
+  border-radius: 4px;
+  padding: 2px 4px;
+  margin: -2px -4px;
+}
+.toast__action:hover {
+  text-decoration: underline;
+}
+/* Dismiss (not in Figma): kept out of the layout, appears on hover / keyboard focus */
+.toast__close {
+  position: absolute;
+  top: -9px;
+  right: -9px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--color-surface-2);
+  border: 1px solid var(--color-border-strong);
+  color: var(--color-text);
+  font-size: 14px;
+  line-height: 1;
+  opacity: 0;
+  transform: scale(0.85);
+  transition:
+    opacity 120ms var(--ease-out),
+    transform 120ms var(--ease-out);
+}
+.toast:hover .toast__close,
+.toast:focus-within .toast__close {
+  opacity: 1;
+  transform: none;
+}
+
+.skip-link {
+  position: absolute;
+  left: 12px;
+  top: -48px;
+  z-index: 100;
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+  font-weight: 600;
+}
+.skip-link:focus-visible {
+  top: 12px;
+}
+
+/* Empty state block used on several screens */
+.empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  text-align: center;
+}
+.empty-state__title {
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-variation-settings: 'SOFT' 0, 'WONK' 1;
+  font-size: 24px;
+  color: var(--color-text);
+}
+.empty-state__text {
+  font-size: 13px;
+  color: var(--color-text-muted);
+  max-width: 420px;
+}

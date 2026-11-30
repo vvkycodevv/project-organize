@@ -1,0 +1,338 @@
+/* 2.9 Module View (144:2723) and 2.9e Module View / Empty (144:2733) */
+.page.module-view {
+  gap: 28px;
+  padding-bottom: 160px;
+}
+
+/* Header (44:1641): module dot centred on the title line (Dot Wrap 16 x 57, dot at y 17.5) */
+.module-view__dot {
+  flex-shrink: 0;
+  align-self: flex-start;
+  width: 16px;
+  height: 16px;
+  margin-top: 9.5px;
+  border-radius: 50%;
+}
+.module-view__tools {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-shrink: 0;
+}
+.module-view__tools .module-view__search {
+  width: 240px;
+}
+
+.module-view .module-view__drop {
+  min-height: 320px;
+}
+
+/* Split (63:2478) */
+.module-view__split {
+  display: flex;
+  align-items: stretch;
+  gap: 24px;
+  flex: 1 0 auto;
+  min-width: 0;
+}
+
+/* Documents (63:2479) */
+.module-view__docs {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 24px;
+}
+.module-view__group {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+}
+.module-view__date {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--color-text-muted);
+}
+.module-view__grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  width: 100%;
+}
+.module-view__grid--list {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+.module-view__none {
+  font-size: 14px;
+  color: var(--color-text-muted);
+}
+
+/* Module Info (63:2480). 440px at 1920; never narrower than 364px so both actions stay on one row. */
+.module-view__about {
+  flex: 0 0 clamp(364px, 23vw, 440px);
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  /* Fills the split like Figma (727px at 1080). When the list is longer than the window the panel keeps
+     that height (40 top + 56 header + 28 gap + 160 owl room) and follows the scroll, clear of the corner owl.
+     It never gets shorter than its content. */
+  position: sticky;
+  top: 24px;
+  max-height: calc(100vh - var(--topbar-h) - 284px);
+  min-height: min-content;
+  padding: 22px 24px 24px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-2xl);
+}
+.module-view__about-inner {
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.module-view__about-title {
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-variation-settings: 'SOFT' 0, 'WONK' 1;
+  font-size: 18px;
+  color: var(--color-text);
+}
+
+.module-view__stats {
+  display: flex;
+  gap: 12px;
+}
+.module-view__stat {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 12px 14px;
+  background: var(--color-bg);
+  border-radius: var(--radius-lg);
+}
+.module-view__stat-value {
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-variation-settings: 'SOFT' 0, 'WONK' 1;
+  font-size: 24px;
+  color: var(--color-text);
+}
+/* Wraps ("weeks with / files") when the panel is narrower than in Figma instead of being cut off. */
+.module-view__stat-label {
+  overflow-wrap: break-word;
+  font-size: 12px;
+  color: var(--color-text-muted);
+}
+
+.module-view__label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-text-muted);
+}
+
+/* File types (63:2493) */
+.module-view__types {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.module-view__type {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.module-view__type-kind {
+  flex: 0 0 40px;
+  font-family: var(--font-mono);
+  font-weight: 600;
+  font-variation-settings: normal;
+  font-size: 11px;
+  color: var(--color-text);
+}
+.module-view__type-bar {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--color-surface-2);
+  overflow: hidden;
+}
+.module-view__type-fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  height: 8px;
+  border-radius: 4px;
+}
+.module-view__type-count {
+  flex: 0 0 auto;
+  min-width: 16px;
+  text-align: right;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--color-text-muted);
+}
+
+/* Files per week (66:2521) */
+.module-view__weeks {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.module-view__bars,
+.module-view__week-labels {
+  display: flex;
+  gap: 8px;
+}
+.module-view__bars {
+  align-items: flex-end;
+  height: 72px;
+  border-bottom: 1px solid var(--color-border-strong);
+}
+/* Past weeks are neutral steps; only this week carries the module colour */
+.module-view__bar {
+  flex: 1 1 0;
+  min-width: 0;
+  border-radius: 4px 4px 0 0;
+  background: color-mix(in srgb, var(--color-text-muted) 45%, transparent);
+}
+.module-view__bar--empty {
+  height: 2px;
+  border-radius: 0;
+  background: var(--color-border-strong);
+}
+.module-view__week-labels > span {
+  flex: 1 1 0;
+  min-width: 0;
+  text-align: center;
+  font-size: 11px;
+  color: var(--color-text-muted);
+}
+.module-view__week-labels > .module-view__week-label--now {
+  font-weight: 600;
+  color: var(--color-text);
+}
+.module-view__weeks--dense .module-view__bars,
+.module-view__weeks--dense .module-view__week-labels {
+  gap: 4px;
+}
+.module-view__weeks--dense .module-view__week-labels > span {
+  font-size: 11px;
+}
+.module-view__caption {
+  font-size: 12px;
+  color: var(--color-text-muted);
+}
+
+/* Notes in this module (66:2591): 4px between the label and every row */
+.module-view__notes,
+.module-view__notes > ul {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.module-view__note {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 8px 0;
+  border-radius: 4px;
+}
+/* Separator on the row item so the link keeps its rounded focus ring */
+.module-view__notes li + li {
+  border-top: 1px solid var(--color-border);
+}
+.module-view__note-kind {
+  flex: 0 0 40px;
+  font-family: var(--font-mono);
+  font-weight: 600;
+  font-variation-settings: normal;
+  font-size: 11px;
+}
+.module-view__note-title {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--color-text);
+  transition: color 120ms var(--ease-out);
+}
+.module-view__note:hover .module-view__note-title {
+  color: var(--color-primary-text, var(--color-primary));
+}
+.module-view__note-date {
+  flex-shrink: 0;
+  font-size: 12px;
+  color: var(--color-text-muted);
+  white-space: nowrap;
+}
+
+.module-view__spacer {
+  flex: 1 1 auto;
+}
+.module-view__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+@media (max-width: 1300px) {
+  .module-view__grid--grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* Too short for the whole panel to stay above the corner owl: let it scroll with the page. */
+@media (max-height: 969px) {
+  .module-view__about {
+    position: static;
+  }
+}
+
+@media (max-width: 1100px) {
+  .module-view__split {
+    flex-direction: column;
+  }
+  .module-view__about {
+    flex-basis: auto;
+    position: static;
+    max-height: none;
+  }
+}
+
+@media (max-width: 760px) {
+  .module-view__header {
+    flex-wrap: wrap;
+  }
+  .module-view__tools {
+    flex: 1 1 100%;
+  }
+  .module-view__tools .module-view__search {
+    flex: 1 1 auto;
+    width: auto;
+  }
+  .module-view__grid--grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Light theme: the pastel module colours are data colours and stay as stored, but bars and the
+   heading dot get the same deepening and hairline the timeline stems and chips use on paper. */
+:root[data-theme='light'] .module-view__type-fill,
+:root[data-theme='light'] .module-view__bar--now {
+  filter: brightness(0.86) saturate(1.15);
+}
+:root[data-theme='light'] .module-view__dot {
+  box-shadow: inset 0 0 0 1px rgba(46, 40, 34, 0.16);
+}

@@ -1,0 +1,255 @@
+/* 2.5 Dashboard (144:2719) */
+.dash__notice {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 12px 16px;
+  border-radius: var(--radius-md);
+  background: var(--color-surface-2);
+}
+.dash__notice-text {
+  flex: 1;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.dash__modules {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.dash__module-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 16px;
+}
+.dash__module-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 16px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  transition:
+    border-color 120ms var(--ease-out),
+    background-color 120ms var(--ease-out);
+}
+.dash__module-card:hover {
+  border-color: var(--color-border-strong);
+  background: color-mix(in srgb, var(--color-surface) 90%, var(--color-text) 3%);
+}
+.dash__module-code {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--font-mono);
+  font-weight: 600;
+  font-size: 12px;
+  /* Figma Code row is 16px tall (Plex Mono "normal" renders 15px) */
+  line-height: 16px;
+}
+.dash__module-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+.dash__module-name {
+  font-size: 14px;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dash__module-count {
+  font-size: 13px;
+  color: var(--color-text-muted);
+}
+.dash__module-last {
+  font-size: 12px;
+  color: var(--color-text-muted);
+}
+
+.dash__bottom {
+  display: flex;
+  gap: 24px;
+  flex: 1 0 auto;
+  min-height: 0;
+  align-items: stretch;
+}
+.dash__recent {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+}
+.dash__heading-row {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+}
+.dash__heading-row .section-title {
+  flex: 1;
+}
+
+/* This Week card */
+.dash__week {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  width: 580px;
+  flex-shrink: 0;
+  padding: 22px 24px;
+}
+.dash__week-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.dash__week-titles {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+.dash__week-range {
+  font-size: 13px;
+  color: var(--color-text-muted);
+}
+.dash__days {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 8px;
+}
+.dash__day {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  /* Figma: 10px top / 12px bottom with the stroke drawn inside the 81px tile */
+  padding: 9px 0 11px;
+  border-radius: var(--radius-lg);
+  background: var(--surface-2-60);
+  border: 1px solid transparent;
+  color: var(--color-text);
+  transition:
+    background-color 120ms var(--ease-out),
+    border-color 120ms var(--ease-out);
+}
+.dash__day:hover {
+  background: color-mix(in srgb, var(--color-surface-2) 90%, transparent);
+}
+.dash__day--today,
+.dash__day--today:hover {
+  background: var(--primary-tint-16);
+  border-color: var(--color-primary-border);
+}
+.dash__day--selected {
+  border-color: var(--color-border-strong);
+}
+.dash__day-name {
+  font-size: 11px;
+  font-weight: 500;
+}
+.dash__day-date {
+  font-size: 16px;
+  font-weight: 600;
+}
+.dash__day--today .dash__day-date {
+  color: var(--color-primary-text, var(--color-primary));
+}
+.dash__day-dots {
+  display: flex;
+  gap: 3px;
+  height: 8px;
+  align-items: flex-start;
+}
+.dash__day-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+.dash__today-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-text-muted);
+}
+.dash__today-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  flex: 1;
+  min-height: 120px;
+}
+.dash__today-empty {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 16px;
+  border: 1px dashed var(--color-border-strong);
+  border-radius: var(--radius-lg);
+  text-align: center;
+}
+.dash__today-empty-title {
+  font-size: 14px;
+  font-weight: 500;
+}
+.dash__today-empty-text {
+  font-size: 13px;
+  color: var(--color-text-muted);
+}
+/* "1 more today" (66:2621): 13px semibold primary */
+.dash__more {
+  align-self: flex-start;
+  border-radius: 4px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-primary-text, var(--color-primary));
+  transition: color 120ms var(--ease-out);
+}
+.dash__more:hover {
+  color: var(--color-primary-text-hover, #f3dcbd);
+}
+
+
+/* 2.4 Dashboard / Empty: Figma content padding is 176px at the bottom */
+.dash--empty {
+  gap: 24px;
+  padding-bottom: 176px;
+}
+.dash__your-modules {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.dash__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.dash__chip-link {
+  border-radius: var(--radius-pill);
+}
+.dash__chip-link:hover .chip {
+  border-color: var(--color-border-strong);
+}
+
+@media (max-width: 1280px) {
+  .dash__week {
+    width: 460px;
+  }
+}
+@media (max-width: 1000px) {
+  .dash__bottom {
+    flex-direction: column;
+  }
+  .dash__week {
+    width: 100%;
+  }
+}

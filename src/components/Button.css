@@ -1,0 +1,74 @@
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-shrink: 0;
+  /* Figma strokes sit inside the 44px box: 1px border + 11px padding + 20px line = 44px */
+  padding: 11px 19px;
+  border-radius: var(--radius-md);
+  border: 1px solid transparent;
+  font-family: var(--font-sans);
+  font-weight: 600;
+  font-size: 14px;
+  line-height: 20px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color 120ms var(--ease-out),
+    border-color 120ms var(--ease-out),
+    filter 120ms var(--ease-out),
+    transform 120ms var(--ease-out);
+}
+.btn:active:not(:disabled) {
+  transform: translateY(1px);
+}
+.btn:disabled,
+.btn[aria-disabled='true'] {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.btn--primary {
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+}
+.btn--primary:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+
+.btn--secondary {
+  background: var(--color-surface-2);
+  border-color: var(--color-border-strong);
+  color: var(--color-text);
+}
+.btn--secondary:hover:not(:disabled) {
+  background: #4d443a;
+  border-color: #73685a;
+}
+
+/* Text-only actions such as "Delete document" and "+ Add module" */
+.btn--ghost {
+  background: transparent;
+  color: var(--color-text-muted);
+  padding-inline: 11px;
+}
+.btn--ghost:hover:not(:disabled) {
+  color: var(--color-text);
+  background: rgba(239, 230, 216, 0.05);
+}
+.btn--danger {
+  background: transparent;
+  color: var(--color-text-muted);
+}
+.btn--danger:hover:not(:disabled) {
+  color: var(--danger);
+  background: rgba(224, 138, 122, 0.08);
+}
+
+.btn--sm {
+  padding: 5px 11px;
+  font-size: 13px;
+  line-height: 18px;
+  border-radius: var(--radius-sm);
+}

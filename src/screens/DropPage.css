@@ -1,0 +1,165 @@
+/* 2.6 Drop / Sorting (144:2720) and 2.6e Drop / Idle (144:2737) */
+.page.drop-page {
+  gap: 28px;
+  padding-bottom: 160px;
+}
+
+/* The zone takes the height that is left; with a list below it shrinks to make room. */
+.drop-page .drop-page__zone {
+  min-height: 240px;
+}
+.drop-page--idle .drop-page__zone.drop-page__zone {
+  min-height: 320px;
+}
+
+.drop-page__tip {
+  font-size: 14px;
+  color: var(--color-text-muted);
+}
+
+/* Sort List (44:1107) */
+.drop-page__list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+.drop-page__list-title {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--color-text);
+}
+.drop-page__rows {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+/* On the list item, not the row: a row re-mounts as a link once it is sorted and must not fade in twice. */
+.drop-page__rows > li {
+  animation: drop-page-row-in 260ms var(--ease-out);
+}
+
+/* Sort Row (44:1109) */
+.drop-page__row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  width: 100%;
+  min-width: 0;
+  padding: 12px 16px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  color: inherit;
+}
+@keyframes drop-page-row-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+.drop-page__row--link {
+  transition:
+    border-color 120ms var(--ease-out),
+    background-color 120ms var(--ease-out);
+}
+.drop-page__row--link:hover {
+  border-color: var(--color-border-strong);
+  /* #3e372f in the dark theme (Figma), a warm step up from the surface in light */
+  background: color-mix(in srgb, var(--color-surface) 60%, var(--color-surface-2));
+}
+
+.drop-page__thumb {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  font-family: var(--font-mono);
+  font-weight: 600;
+  font-variation-settings: normal;
+  width: 36px;
+  height: 44px;
+  border-radius: 4px;
+  font-size: 11px;
+}
+.drop-page__thumb--neutral {
+  background: var(--color-surface-2);
+  color: var(--color-text);
+}
+
+.drop-page__name,
+.drop-page__status {
+  flex: 0 1 280px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.drop-page__name {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--color-text);
+}
+.drop-page__status {
+  font-size: 13px;
+  color: var(--color-text-muted);
+}
+.drop-page__status--review {
+  color: var(--color-text);
+}
+.drop-page__status--error {
+  color: var(--danger);
+}
+
+.drop-page__progress {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 40px;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--color-border);
+  overflow: hidden;
+}
+.drop-page__fill {
+  position: absolute;
+  inset: 0;
+  background: var(--color-text-muted);
+  clip-path: inset(0 calc(100% - var(--p, 0%)) 0 0 round 3px);
+  transition:
+    clip-path 160ms linear,
+    background-color 240ms var(--ease-out);
+}
+
+.drop-page__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+@media (max-width: 1100px) {
+  .drop-page__name {
+    flex-basis: 220px;
+  }
+  .drop-page__status {
+    flex-basis: 200px;
+  }
+}
+
+@media (max-width: 720px) {
+  .drop-page__row {
+    flex-wrap: wrap;
+    row-gap: 10px;
+  }
+  .drop-page__name {
+    flex: 1 1 0;
+  }
+  .drop-page__progress {
+    order: 3;
+    flex-basis: 100%;
+  }
+  .drop-page__status {
+    order: 4;
+    flex-basis: 100%;
+    white-space: normal;
+  }
+}

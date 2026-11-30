@@ -1,0 +1,42 @@
+/* Segmented control: a sunken track; the selected option is a raised step with a hairline,
+   not an accent fill, so a screen of settings doesn't light up. */
+.segmented {
+  display: inline-flex;
+  align-items: stretch;
+  flex-shrink: 0;
+  background: var(--color-bg);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+.segmented__item {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 42px;
+  padding: 0 14px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--color-text-muted);
+  transition:
+    background-color 120ms var(--ease-out),
+    color 120ms var(--ease-out);
+}
+.segmented__item:hover:not(.segmented__item--on) {
+  color: var(--color-text);
+}
+.segmented__item--on {
+  background: var(--segment-on);
+  box-shadow: var(--segment-on-edge);
+  color: var(--color-text);
+}
+.segmented__item:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--color-focus, var(--color-primary));
+}
+
+/* Compact variant used in the notes panel */
+.segmented--small .segmented__item {
+  height: 32px;
+  padding: 0 12px;
+  font-size: 12px;
+}

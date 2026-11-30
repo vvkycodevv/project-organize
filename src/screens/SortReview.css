@@ -1,0 +1,331 @@
+/* 2.7 Sort Review (144:2721) and 2.7e Sort Review / All clear (144:2735) */
+.page.sort-review {
+  gap: 32px;
+  padding-bottom: 160px;
+}
+.page.sort-review--clear {
+  gap: 28px;
+}
+
+.sort-review__split {
+  display: flex;
+  align-items: flex-start;
+  gap: 24px;
+  min-width: 0;
+}
+
+/* Review List (63:2437): stretches to the preview's height so the filing card fills the rest */
+.sort-review__list {
+  container: review-list / inline-size;
+  flex: 1 1 0;
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  gap: 32px;
+  min-width: 0;
+}
+.sort-review__group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.sort-review__group-title {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+/* Column Labels (44:1251) share the row's columns */
+.sort-review__labels {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 0 16px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--color-text-muted);
+}
+.sort-review__labels > span {
+  font-size: inherit;
+  font-weight: inherit;
+  color: inherit;
+}
+
+/* Review Row (44:1256) */
+.sort-review__row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-width: 0;
+  padding: 12px 16px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  transition:
+    border-color 120ms var(--ease-out),
+    background-color 120ms var(--ease-out);
+}
+.sort-review__row:hover {
+  border-color: var(--color-border-strong);
+}
+.sort-review__row--selected {
+  border-color: var(--color-border-strong);
+  /* #3e372f in the dark theme (Figma), a warm step up from the surface in light */
+  background: color-mix(in srgb, var(--color-surface) 60%, var(--color-surface-2));
+}
+/* Unsorted row (44:1276): dashed primary border on a primary tint */
+.sort-review__row--unsorted {
+  background: var(--primary-tint-08);
+  border-style: dashed;
+  border-color: var(--color-primary-border);
+}
+.sort-review__row--unsorted:hover {
+  border-color: var(--color-primary-border);
+}
+.sort-review__row--unsorted.sort-review__row--selected {
+  background: var(--primary-tint-14);
+}
+
+.sort-review__file {
+  flex: 0 1 240px;
+  min-width: 100px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--color-text);
+}
+.sort-review__module {
+  flex: 0 0 150px;
+  width: 150px;
+}
+.sort-review__date {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 0 0 150px;
+  width: 150px;
+}
+.sort-review__title {
+  flex: 1 1 0;
+  min-width: 80px;
+}
+.sort-review__action,
+.sort-review__row .sort-review__action {
+  flex: 0 0 95px;
+  width: 95px;
+  padding-inline: 12px;
+}
+.sort-review__error {
+  font-size: 12px;
+  color: var(--danger);
+}
+
+/* Filing Preview (66:2481) */
+.sort-review__filing {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  flex: 1 0 auto;
+  padding: 24px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+}
+.sort-review__filing-head {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.sort-review__filing-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--color-text);
+}
+.sort-review__filing-sub {
+  font-size: 13px;
+  color: var(--color-text-muted);
+}
+.sort-review__paths {
+  display: flex;
+  flex-direction: column;
+  flex: 1 0 auto;
+}
+.sort-review__path {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: 1 0 auto;
+  min-height: 32px;
+  min-width: 0;
+  border-top: 1px solid var(--color-border);
+  font-size: 13px;
+  color: var(--color-text-muted);
+}
+.sort-review__path-code {
+  flex: 0 0 56px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-family: var(--font-mono);
+  font-weight: 600;
+  font-variation-settings: normal;
+}
+.sort-review__path-sep {
+  flex-shrink: 0;
+}
+.sort-review__path-date {
+  flex: 0 0 72px;
+  white-space: nowrap;
+}
+.sort-review__path-date--missing {
+  opacity: 0.6;
+}
+.sort-review__path-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+  color: var(--color-text);
+}
+
+/* File Preview (63:2438) */
+.sort-review__preview {
+  position: sticky;
+  top: 24px;
+  /* 520 of the 1792px content width in Figma */
+  flex: 0 0 clamp(340px, 29.02%, 520px);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+  padding: 24px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-2xl);
+}
+.sort-review__preview-head {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.sort-review__preview-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-variation-settings: 'SOFT' 0, 'WONK' 1;
+  font-size: 18px;
+  color: var(--color-text);
+}
+.sort-review__preview-meta {
+  font-size: 12px;
+  color: var(--color-text-muted);
+}
+.sort-review__stage {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  /* 380 in Figma (any viewport 990px tall or more); on shorter screens the stage gives way so the
+     panel's buttons stay clear of the corner owl, with or without scrolling */
+  height: clamp(160px, calc(100vh - 610px), 380px);
+  padding: 16px 0;
+  background: var(--color-bg);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+}
+.sort-review__paper {
+  width: 230px;
+  max-height: 100%;
+  border-radius: 6px;
+  overflow: hidden;
+}
+.sort-review__detected {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+.sort-review__label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-text-muted);
+}
+.sort-review__quote {
+  align-self: stretch;
+  padding: 8px 12px;
+  background: var(--color-surface-2);
+  border-radius: var(--radius-md);
+  font-size: 13px;
+  color: var(--color-text);
+  overflow-wrap: anywhere;
+}
+.sort-review__guesses {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.sort-review__guesses .sort-review__guess--top {
+  border-color: var(--color-primary-border);
+}
+.sort-review__preview-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* 2.7e All clear: Empty State (46:2324) */
+.sort-review__clear {
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  text-align: center;
+}
+.sort-review__clear-title {
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-variation-settings: 'SOFT' 0, 'WONK' 1;
+  font-size: 24px;
+  color: var(--color-text);
+}
+.sort-review__clear-text {
+  max-width: 480px;
+  font-size: 14px;
+  color: var(--color-text-muted);
+}
+
+/* Narrow list: the file name gets its own line above the fields */
+@container review-list (max-width: 860px) {
+  .sort-review__labels {
+    display: none;
+  }
+  .sort-review__row {
+    flex-wrap: wrap;
+    row-gap: 10px;
+  }
+  .sort-review__row > .sort-review__file {
+    flex: 1 1 100%;
+  }
+}
+@container review-list (max-width: 540px) {
+  .sort-review__row > .sort-review__title {
+    flex: 1 1 100%;
+  }
+}
+
+@media (max-width: 1100px) {
+  .sort-review__split {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .sort-review__preview {
+    position: static;
+    flex-basis: auto;
+  }
+}

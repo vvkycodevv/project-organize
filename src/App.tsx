@@ -1,0 +1,88 @@
+import { useEffect } from 'react';
+import { createHashRouter, Navigate, useNavigate, useParams, useSearchParams } from 'react-router';
+// The DOM build of RouterProvider honours navigate(..., { flushSync: true }).
+import { RouterProvider } from 'react-router/dom';
+import { loadScenario } from './state/demo';
+import { setState } from './state/store';
+import { setUi } from './state/ui';
+import { AppShell } from './app/AppShell';
+import { Auth } from './screens/Auth';
+import { Setup } from './screens/Setup';
+import { MainViews } from './screens/MainViews';
+import { DropPage } from './screens/DropPage';
+import { SortReview } from './screens/SortReview';
+import { ModuleView } from './screens/ModuleView';
+import { DocumentViewer } from './screens/DocumentViewer';
+import { DocumentDetails } from './screens/DocumentDetails';
+import { Search } from './screens/Search';
+import { Settings } from './screens/Settings';
+import { useStore } from './state/store';
+
+/*
+ * Screen map (Figma "2. Detailed Screens"):
+ *   /                  2.0 Sign in / Create account (?mode=signup)
+ *   /setup             2.2     /setup/modules  2.3
+ *   /dashboard         2.4 / 2.5 / 2.5c        /timeline       2.8 / 2.8e
+ *   /drop              2.6 / 2.6e              /review         2.7 / 2.7e
+ *   /modules/:code     2.9 / 2.9e
+ *   /doc/:id           2.10 (?panel=notes -> 2.11 / 2.11e)
+ *   /doc/:id/details   2.13                    /search         2.12 / 2.12e
+ *   /settings          2.14
+ * 2.5a / 2.5b (drag over, eating) are an overlay available on every app screen.
+ */
+const router = createHashRouter([
+  { path: '/', element: <Auth /> },
+  { path: '/demo/:scenario', element: <DemoLink /> },
+  { path: '/welcome', element: <Navigate to="/" replace /> },
+  { path: '/setup', element: <Setup step={1} /> },
+  { path: '/setup/modules', element: <Setup step={2} /> },
+  {
+    element: <AppShell />,
+    children: [
+      { path: '/dashboard', element: <MainViews view="dashboard" /> },
+      { path: '/timeline', element: <MainViews view="timeline" /> },
+      { path: '/drop', element: <DropPage /> },
+      { path: '/review', element: <SortReview /> },
+      { path: '/modules/:code', element: <ModuleView /> },
+      { path: '/doc/:id', element: <DocumentViewer /> },
+      { path: '/doc/:id/details', element: <DocumentDetails /> },
+      { path: '/search', element: <Search /> },
+      { path: '/settings', element: <Settings /> },
+    ],
+  },
+  { path: '*', element: <Navigate to="/" replace /> },
+]);
+
+/**
+ * Facilitator deep links for test sessions: #/demo/returning?to=/timeline loads a scenario
+ * (fresh | returning | empty), signs in the demo student and opens the given screen.
+ * Not linked from the app itself.
+ */
+function DemoLink() {
+  const { scenario } = useParams();
+  const [params] = useSearchParams();
+  const navigate = useNavigate();
+  useEffect(() => {
+    const s = (['fresh', 'returning', 'empty'] as const).find((x) => x === scenario) ?? 'returning';
+    void loadScenario(s).then(() => {
+      setState((st) => ({ ...st, account: { name: st.settings.userName, email: 'lena.meier@stud.hslu.ch' } }));
+      setUi({ moduleFilter: 'all', toast: null, owlOverride: null });
+      navigate(params.get('to') ?? (s === 'fresh' ? '/setup' : '/dashboard'), { replace: true });
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  return null;
+}
+
+function useAppearance() {
+  const appearance = useStore((s) => s.settings.appearance);
+  useEffect(() => {
+    document.documentElement.dataset.theme = appearance;
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', appearance === 'light' ? '#f4ede2' : '#2e2822');
+  }, [appearance]);
+}
+
+export function App() {
+  useAppearance();
+  return <RouterProvider router={router} />;
+}

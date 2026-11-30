@@ -1,0 +1,100 @@
+.corner-owl {
+  position: fixed;
+  right: 40px;
+  bottom: 40px;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  padding-left: 24px;
+  pointer-events: none;
+  transition:
+    opacity 200ms var(--ease-out),
+    transform 300ms var(--ease-out);
+}
+.corner-owl > * {
+  pointer-events: auto;
+}
+.corner-owl__bubble {
+  margin-right: -2px;
+  transform-origin: right center;
+  animation: bubble-in 320ms var(--ease-out);
+}
+@keyframes bubble-in {
+  from {
+    opacity: 0;
+    transform: translateX(8px) scale(0.96);
+  }
+}
+.corner-owl__ring {
+  display: flex;
+  padding: 6px;
+  border-radius: var(--radius-pill);
+  transition:
+    background-color 160ms var(--ease-out),
+    box-shadow 160ms var(--ease-out);
+}
+.corner-owl__ring:hover {
+  background: rgba(232, 201, 160, 0.06);
+}
+.corner-owl__ring--over {
+  background: var(--primary-tint-14);
+  box-shadow: 0 0 0 2px var(--color-primary);
+}
+.corner-owl__ring {
+  transform-origin: 100% 100%;
+}
+/* Compact: content still continues under the corner, so the owl shrinks into the corner without its bubble. */
+.corner-owl--compact {
+  translate: 24px 24px;
+}
+.corner-owl--compact .corner-owl__ring {
+  transform: scale(0.62);
+  opacity: 0.92;
+  /* Only the owl itself takes clicks, so the edges of controls next to it stay clickable. */
+  clip-path: circle(40% at 50% 50%);
+}
+.corner-owl--compact .corner-owl__ring:hover,
+.corner-owl--compact .corner-owl__ring:focus-visible,
+.corner-owl--compact .corner-owl__ring--over {
+  clip-path: none;
+}
+.corner-owl--compact .corner-owl__ring:hover,
+.corner-owl--compact .corner-owl__ring:focus-visible,
+.corner-owl--compact .corner-owl__ring--over {
+  transform: scale(0.8);
+  opacity: 1;
+}
+.corner-owl__ring {
+  transition:
+    background-color 160ms var(--ease-out),
+    box-shadow 160ms var(--ease-out),
+    transform 200ms var(--ease-out),
+    opacity 200ms var(--ease-out);
+}
+.corner-owl {
+  transition:
+    opacity 200ms var(--ease-out),
+    transform 300ms var(--ease-out),
+    translate 200ms var(--ease-out);
+}
+.corner-owl--away {
+  opacity: 0;
+  transform: scale(0.8);
+  pointer-events: none;
+}
+.corner-owl--away > * {
+  pointer-events: none;
+}
+
+@media (max-width: 900px), (max-height: 640px) {
+  .corner-owl {
+    right: 16px;
+    bottom: 16px;
+  }
+  .corner-owl--compact {
+    translate: none;
+  }
+  .corner-owl__bubble {
+    display: none;
+  }
+}

@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#2e2822" />
+    <meta name="description" content="Drop your course files. They sort themselves by module, date and title." />
+    <title>Owlganize</title>
+    <style>
+      html { background: #2e2822; }
+      html[data-theme='light'] { background: #f4ede2; }
+    </style>
+    <script>
+      // Apply the saved appearance before the first paint, so a light-theme reload never flashes dark.
+      try {
+        var saved = JSON.parse(localStorage.getItem('nameless:v1') || 'null');
+        if (saved && saved.settings && saved.settings.appearance === 'light') {
+          document.documentElement.dataset.theme = 'light';
+          document.querySelector('meta[name="theme-color"]').setAttribute('content', '#f4ede2');
+        }
+      } catch (e) {}
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

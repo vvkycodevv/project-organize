@@ -1,0 +1,42 @@
+.bubble {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  padding: 14px 20px;
+  border-radius: 22px;
+  filter: drop-shadow(var(--shadow-bubble));
+  flex-shrink: 0;
+}
+.bubble__body {
+  position: absolute;
+  inset: 0;
+  background: var(--color-paper);
+  border: 3px solid var(--color-on-primary);
+  border-radius: 22px;
+}
+.bubble__text {
+  position: relative;
+  max-width: 240px;
+  font-family: var(--font-mascot);
+  font-weight: 500;
+  font-variation-settings: 'wdth' 100;
+  font-size: 16px;
+  line-height: 1.3;
+  color: var(--color-on-primary);
+  white-space: pre-line;
+}
+/* 24px tail box at right: -21px, vertically centred; the svg overflows its box like in Figma */
+.bubble__tail {
+  position: absolute;
+  right: -21px;
+  top: calc(50% + 0.5px);
+  width: 24px;
+  height: 24px;
+  transform: translateY(-50%);
+}
+.bubble__tail img {
+  position: absolute;
+  top: -5.78%;
+  left: -2.37%;
+  max-width: none;
+}

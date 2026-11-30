@@ -1,0 +1,190 @@
+/*
+ * "Latte Light": the light counterpart of Figma's "Theme / Latte Dark" (Figma only defines dark).
+ * Same custom properties as tokens.css, active when <html data-theme="light"> (Settings > Appearance).
+ * Import after tokens.css.
+ *
+ * Warm paper backgrounds, dark brown ink. Primary stays a (deeper) latte fill with dark ink on it,
+ * so --color-on-primary is still the ink of buttons, the toast and the speech bubble.
+ * Text that should read in the primary colour on paper can use --color-primary-text
+ * (falls back to --color-primary in dark: `var(--color-primary-text, var(--color-primary))`).
+ *
+ * Light-only tokens (none of them exist in tokens.css, so always use them with a dark fallback):
+ *   --color-primary-text        primary as small text on paper (5.3:1+)
+ *   --color-primary-text-hover  hover of that text (dark theme lightens to #f3dcbd instead)
+ *   --color-primary-border      primary as a 1-3px line on paper (3.5:1+): focused field, open menu, drop target
+ *   --color-focus               focus rings and outlines (4.9:1+ on every surface)
+ *   --shadow-hover-card         drop-shadow() of the timeline hover card
+ */
+:root[data-theme='light'] {
+  color-scheme: light;
+
+  --color-bg: #f4ede2;
+  --color-surface: #fbf7f0;
+  --color-surface-2: #efe5d6;
+  --color-border: #e1d4c1;
+  --color-border-strong: #c9b89f;
+  --color-text: #2e2822;
+  --color-text-muted: #6e6152;
+  --color-primary: #c99560;
+  --color-primary-text: #85582b;
+  --color-primary-text-hover: #6a4520;
+  --color-primary-border: #a87240;
+  --color-focus: #85582b;
+  --color-on-primary: #1e1a16;
+  --color-accent: #6d8c67;
+  --color-mascot: #d48a45;
+  --color-paper: #fffcf6;
+
+  /* Module colours as ink on paper (codes, labels). Data-driven hex colours (dots, swatches)
+     stay as stored; for text in a stored module colour use
+     color-mix(in oklab, <colour> var(--module-text-mix, 100%), black). */
+  --module-itprb: #876230;
+  --module-prg: #4f7048;
+  --module-math: #9a5a1c;
+  --module-acct: #3f6a99;
+  --module-bcom: #9a4a6a;
+  --module-text-mix: 58%;
+
+  --primary-tint-08: rgba(185, 130, 71, 0.08);
+  --primary-tint-14: rgba(185, 130, 71, 0.14);
+  --primary-tint-16: rgba(185, 130, 71, 0.18);
+  --surface-2-60: rgba(239, 229, 214, 0.6);
+  --avatar-bg: rgba(109, 140, 103, 0.22);
+  --segment-on: var(--color-surface);
+  --segment-on-edge: inset 0 0 0 1px var(--color-border-strong), 0 1px 2px rgba(70, 48, 24, 0.08);
+  --danger: #b4473a;
+  /* Ink on a --danger fill (destructive confirm): dark ink is only 3.2:1 on #b4473a, paper is 5.3:1.
+     Use as var(--color-on-danger, var(--color-on-primary)). */
+  --color-on-danger: #fffcf6;
+
+  /* Shadows in warm brown, never neutral grey on the paper */
+  --shadow-menu: 0 16px 40px 0 rgba(70, 48, 24, 0.16);
+  --shadow-bubble: 4px 5px 0 rgba(74, 52, 30, 0.26);
+  --shadow-hover-card: 0 8px 12px rgba(70, 48, 24, 0.16);
+  /* Focus ring in deep latte ink: 4.5:1+ on the paper surfaces */
+  --focus-ring: 0 0 0 2px var(--color-bg), 0 0 0 4px var(--color-focus);
+}
+
+/*
+ * Shared components with hard-coded dark hover/tint colours. Kept here so the
+ * light theme is self-contained; these only apply in light mode.
+ */
+:root[data-theme='light'] .btn--secondary:hover:not(:disabled),
+:root[data-theme='light'] .chip--button:hover:not(.chip--selected),
+:root[data-theme='light'] .topbar__settings:hover:not(.topbar__settings--on) {
+  background: #e7dccb;
+}
+:root[data-theme='light'] .btn--secondary:hover:not(:disabled),
+:root[data-theme='light'] .input:hover:not(:focus):not(.input--invalid),
+:root[data-theme='light'] .mfilter__trigger:not(.mfilter__trigger--open):hover,
+:root[data-theme='light'] .mselect:hover .mselect__face {
+  border-color: #b3a086;
+}
+:root[data-theme='light'] .btn--ghost:hover:not(:disabled) {
+  background: rgba(46, 40, 34, 0.05);
+}
+:root[data-theme='light'] .btn--danger:hover:not(:disabled) {
+  background: rgba(180, 71, 58, 0.08);
+}
+:root[data-theme='light'] .text-link--primary {
+  color: var(--color-primary-text);
+}
+:root[data-theme='light'] .text-link--primary:hover {
+  color: var(--color-primary-text-hover);
+}
+:root[data-theme='light'] a.doc-card:hover,
+:root[data-theme='light'] button.doc-card:hover,
+:root[data-theme='light'] .doc-card--selected {
+  background: #f7f0e5;
+}
+:root[data-theme='light'] .dropzone--over {
+  background: #f3e8d8;
+}
+:root[data-theme='light'] .mfilter__option:not(.mfilter__option--on):hover,
+:root[data-theme='light'] .mfilter__option:not(.mfilter__option--on):focus-visible,
+:root[data-theme='light'] .corner-owl__ring:hover {
+  background: var(--primary-tint-08);
+}
+:root[data-theme='light'] .dialog::backdrop {
+  background: rgba(46, 40, 34, 0.35);
+}
+:root[data-theme='light'] .drop-overlay__dim {
+  background: rgba(244, 237, 226, 0.8);
+}
+:root[data-theme='light'] .toast {
+  box-shadow: 0 12px 32px rgba(70, 48, 24, 0.22);
+}
+/* The two-tone ring is only ~2.3:1 against the latte toast fill: ink ring instead (6.9:1) */
+:root[data-theme='light'] .toast :focus-visible {
+  box-shadow: 0 0 0 2px var(--color-on-primary);
+}
+
+/* Drop targets: the latte line is 2.3:1 on the paper, use the deeper primary line */
+:root[data-theme='light'] .drop-overlay__border {
+  border-color: var(--color-primary-border);
+}
+:root[data-theme='light'] .corner-owl__ring--over {
+  box-shadow: 0 0 0 2px var(--color-primary-border);
+}
+
+/* Speech bubble: bubble-tail.svg is filled with the dark theme's paper (#f3ece0); lift it to the light paper */
+:root[data-theme='light'] .bubble__tail img {
+  filter: brightness(1.07);
+}
+
+/* Timeline: tiles are outlined and stemmed in the stored (pastel) module colour, ~1.4:1 on paper for
+   ITPRB / MATH. Deepen the outline and stem a step so every module reads as a tile. */
+:root[data-theme='light'] .tl__tile:not(.tl__tile--more) {
+  border-color: color-mix(in oklab, var(--c) 80%, black);
+}
+:root[data-theme='light'] .tl__stem {
+  filter: brightness(0.86) saturate(1.15);
+}
+/* Focused tile: the 35 % module-colour halo is invisible on paper, use the shared ring */
+:root[data-theme='light'] .tl__tile:focus-visible {
+  box-shadow: var(--focus-ring);
+}
+
+/* Module dots keep their stored colour; a hairline ink ring gives the pale ones (ITPRB) an edge on paper */
+:root[data-theme='light'] .chip__dot,
+:root[data-theme='light'] .module-dot,
+:root[data-theme='light'] .mfilter__dot,
+:root[data-theme='light'] .mselect__dot,
+:root[data-theme='light'] .dash__module-dot,
+:root[data-theme='light'] .dash__day-dot {
+  box-shadow: inset 0 0 0 1px rgba(46, 40, 34, 0.16);
+}
+/* Type thumbs: the 8 % module tint all but disappears on paper; outline them in their own ink */
+:root[data-theme='light'] .type-thumb {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 22%, transparent);
+}
+
+/* Icons drawn in light ink (settings gear) or latte (filter/check/drop arrow) for the dark theme */
+:root[data-theme='light'] .topbar__settings:not(.topbar__settings--on) img {
+  filter: brightness(0.22);
+}
+/* Latte strokes (#e8c9a0) -> deep latte ink, about #876231 (5.5:1 on the surface) */
+:root[data-theme='light'] .mfilter__trigger--open img,
+:root[data-theme='light'] .mfilter__check,
+:root[data-theme='light'] .dropzone__icon img {
+  filter: brightness(0.5) saturate(2.4);
+}
+/* Mid-grey strokes (#a39684 / #ab9e8c, 2.3:1 on paper) -> muted ink, about #6e6353 (4.5:1+) */
+:root[data-theme='light'] .topbar__search img,
+:root[data-theme='light'] .mfilter__trigger:not(.mfilter__trigger--open) img,
+:root[data-theme='light'] .mfilter__option > img:not(.mfilter__check),
+:root[data-theme='light'] .mselect__face img {
+  filter: brightness(0.66) saturate(1.3);
+}
+
+/* Focused fields: on paper a 1px border swap is a weak cue (2.1:1 change), so light mode
+   doubles the line with an inner ring in the same deep primary. */
+:root[data-theme='light'] .input:focus,
+:root[data-theme='light'] .mselect:focus-within .mselect__face,
+:root[data-theme='light'] .viewer-notes__composer:focus-within,
+:root[data-theme='light'] .viewer-notes__quote-input:focus-visible,
+:root[data-theme='light'] .viewer-notes__edit-input:focus-visible {
+  box-shadow:
+    inset 0 0 0 1px var(--color-primary-border),
+    0 0 0 3px var(--primary-tint-14);
+}

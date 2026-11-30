@@ -1,0 +1,28 @@
+.views {
+  flex: 1 1 auto;
+  display: flex;
+  min-height: 100%;
+  overflow: hidden;
+}
+.views__track {
+  display: flex;
+  align-items: flex-start;
+  width: 200%;
+  flex-shrink: 0;
+  transition: transform var(--dur-tab) var(--ease-in-out);
+}
+.views--timeline .views__track {
+  transform: translateX(-50%);
+}
+.views__panel {
+  width: 50%;
+  display: flex;
+  flex-direction: column;
+  min-height: calc(100dvh - var(--topbar-h));
+}
+/* Each view keeps its own height: the off-screen panel must not stretch or lengthen the visible one. */
+.views--timeline .views__panel:first-child,
+.views--dashboard .views__panel:last-child {
+  max-height: calc(100dvh - var(--topbar-h));
+  overflow: hidden;
+}

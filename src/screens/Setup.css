@@ -1,0 +1,350 @@
+/* 2.2 Setup (144:2716) and 2.3 Setup / Modules (144:2717) */
+.setup {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+  background: var(--color-bg);
+  animation: setup-in var(--dur-nav) var(--ease-out);
+}
+@keyframes setup-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* Brand on the onboarding screens: 40px mark, 22px name, 12px gap */
+.setup__brand .brand {
+  gap: 12px;
+}
+.setup__brand .logo-mark {
+  width: 40px;
+  height: 40px;
+}
+.setup__brand .brand__name {
+  font-size: 24px;
+}
+
+/* The card is centred on the whole window (bottom padding mirrors the brand bar). */
+.setup__main {
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+  padding: 12px var(--page-x) calc(var(--topbar-h) + 12px);
+}
+/* 2.2: the card sits at y 244 (2.5px above the window centre) */
+@media (min-width: 1280px) {
+  .setup--step1 .setup__main {
+    padding-bottom: calc(var(--topbar-h) + 17px);
+  }
+}
+
+/* Card (62:2495 / 62:2567) */
+.setup__card {
+  margin: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 24px;
+  width: min(640px, 100%);
+  padding: 49px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 24px;
+}
+.setup--step2 .setup__card {
+  width: min(760px, 100%);
+  padding: 48px;
+}
+.setup__card > .field,
+.setup__progress,
+.setup__cols,
+.setup__rows {
+  align-self: stretch;
+}
+
+.setup__progress {
+  display: flex;
+  gap: 8px;
+  height: 6px;
+}
+.setup__progress-step {
+  flex: 1 1 0;
+  border-radius: 3px;
+  background: var(--color-surface-2);
+}
+.setup__progress-step--done {
+  background: var(--color-primary);
+}
+
+/* Heading block is centred in the card, its lines are left-aligned (as in Figma) */
+.setup__heading {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  max-width: 100%;
+}
+.setup__step {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-primary-text, var(--color-primary));
+}
+.setup__title {
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-variation-settings: 'SOFT' 0, 'WONK' 1;
+  font-size: 28px;
+  color: var(--color-text);
+}
+.setup__sub {
+  font-size: 14px;
+  color: var(--color-text-muted);
+}
+
+.setup__card .field__label {
+  font-size: 14px;
+}
+.setup__card .setup__input {
+  height: 48px;
+}
+
+.setup__actions {
+  display: flex;
+  justify-content: center;
+  gap: 12px;
+}
+.setup--step2 .setup__actions {
+  padding-top: 8px;
+}
+
+/* ---------- Modules list (2.3) ---------- */
+.setup__cols,
+.setup__row-main {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) 170px 24px;
+  column-gap: 16px;
+}
+.setup__cols {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-text-muted);
+}
+.setup__col-name {
+  grid-column: 2;
+}
+
+.setup__rows {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+.setup__row {
+  position: relative;
+}
+.setup__row-main {
+  position: relative;
+  align-items: center;
+}
+
+.setup__handle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 48px;
+  margin-inline: -4px;
+  border-radius: var(--radius-sm);
+  cursor: grab;
+  touch-action: none;
+  opacity: 0.85;
+  transition:
+    background-color 120ms var(--ease-out),
+    opacity 120ms var(--ease-out);
+}
+.setup__handle:hover {
+  opacity: 1;
+  background: var(--primary-tint-08);
+}
+.setup__handle img {
+  pointer-events: none;
+}
+/* The handle icon is drawn in the dark theme's muted ink (about 2.3:1 on paper): darken it in light mode */
+:root[data-theme='light'] .setup__handle img {
+  filter: brightness(0.6);
+}
+.setup__row--dragging {
+  z-index: 1;
+}
+.setup__row--dragging .setup__handle {
+  cursor: grabbing;
+  opacity: 1;
+  background: var(--primary-tint-14);
+}
+.setup__row--dragging .setup__input {
+  border-color: var(--color-primary-border);
+  background: var(--color-surface-2);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.28);
+}
+
+/* Colour swatch (62:2590): 24px dot, click to cycle the palette */
+.setup__swatch {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--swatch);
+  transition:
+    transform 120ms var(--ease-out),
+    box-shadow 120ms var(--ease-out);
+}
+.setup__swatch:hover {
+  transform: scale(1.1);
+  box-shadow:
+    0 0 0 2px var(--color-surface),
+    0 0 0 4px var(--color-border-strong);
+}
+.setup__swatch:active {
+  transform: scale(0.94);
+}
+
+/* Remove: sits in the card's right gutter, shows on hover or keyboard focus */
+.setup__remove {
+  position: absolute;
+  top: 50%;
+  right: -38px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  color: var(--color-text-muted);
+  font-size: 20px;
+  line-height: 1;
+  opacity: 0;
+  transform: translateY(-50%);
+  transition:
+    opacity 120ms var(--ease-out),
+    color 120ms var(--ease-out),
+    background-color 120ms var(--ease-out);
+}
+.setup__row:hover .setup__remove,
+.setup__row:focus-within .setup__remove {
+  opacity: 1;
+}
+.setup__remove:hover {
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+}
+@media (hover: none) {
+  .setup__remove {
+    opacity: 1;
+  }
+}
+
+.setup__row-error,
+.setup__form-error {
+  font-size: 12px;
+  color: var(--danger);
+}
+.setup__row-error {
+  margin-top: 8px;
+  padding-left: 34px;
+}
+
+/* "+ Add module" (62:2630): centred with a 34px left offset like the inputs. The negative margins cancel
+   the hover/focus padding so the row stays 18px tall (Actions at y 641 in the card, as in Figma). */
+.setup__add {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: -2px -4px -2px 30px;
+  padding: 2px 4px;
+  border-radius: 4px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--color-primary-text, var(--color-primary));
+}
+.setup__add:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* ---------- Owl (190px) with bubble, bottom-right (x1690 y850 in 1920 x 1080) ---------- */
+.setup__mascot {
+  position: absolute;
+  right: 40px;
+  bottom: 40px;
+  z-index: 2;
+  display: flex;
+  align-items: flex-start;
+}
+.setup__bubble {
+  z-index: 1;
+  margin-top: 55px;
+  margin-right: -10px;
+  animation: setup-bubble-in 320ms var(--ease-out) 250ms both;
+  transform-origin: right center;
+}
+.setup--step2 .setup__bubble {
+  margin-top: 61px;
+}
+@keyframes setup-bubble-in {
+  from {
+    opacity: 0;
+    transform: translateX(8px) scale(0.96);
+  }
+}
+
+/* Keep the card clear of the owl: shift it left while both fit side by side... */
+@media (max-width: 1719px) {
+  .setup__main {
+    padding-right: 480px;
+  }
+}
+/* Side by side, the owl stays in the window corner (it is never cut off when a short window scrolls),
+   and the taller modules card drops the centring space at the bottom so it fits 1440 x 900. */
+@media (min-width: 1280px) {
+  .setup__mascot {
+    position: fixed;
+  }
+}
+@media (min-width: 1280px) and (max-height: 920px) {
+  .setup--step2 .setup__main {
+    padding-bottom: 24px;
+  }
+}
+/* ...and below that, the owl sits under the card. */
+@media (max-width: 1279px) {
+  .setup__main {
+    padding-right: var(--page-x);
+    padding-bottom: 270px;
+  }
+}
+@media (max-width: 760px) {
+  .setup__card,
+  .setup--step2 .setup__card {
+    padding: 28px 20px;
+  }
+  .setup__title {
+    font-size: 28px;
+  }
+  .setup__cols,
+  .setup__row-main {
+    grid-template-columns: 18px minmax(0, 1fr) 96px 24px 28px;
+    column-gap: 10px;
+  }
+  .setup__remove {
+    position: static;
+    opacity: 1;
+    transform: none;
+  }
+  .setup__row-error {
+    padding-left: 28px;
+  }
+  .setup__mascot {
+    right: 16px;
+    bottom: 16px;
+  }
+}

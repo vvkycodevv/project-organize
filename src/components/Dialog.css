@@ -1,0 +1,44 @@
+.dialog {
+  padding: 0;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-2xl);
+  background: var(--color-surface);
+  color: var(--color-text);
+  box-shadow: var(--shadow-menu);
+  width: min(440px, calc(100vw - 32px));
+}
+.dialog::backdrop {
+  background: rgba(30, 26, 22, 0.6);
+}
+.dialog[open] {
+  animation: dialog-in 200ms var(--ease-out);
+}
+@keyframes dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+}
+.dialog__body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 24px;
+}
+.dialog__title {
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-variation-settings: 'SOFT' 0, 'WONK' 1;
+  font-size: 20px;
+}
+.dialog__content {
+  font-size: 14px;
+  color: var(--color-text-muted);
+  line-height: 1.5;
+}
+.dialog__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 12px;
+  margin-top: 8px;
+}

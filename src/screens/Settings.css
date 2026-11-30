@@ -1,0 +1,273 @@
+/* 2.14 Settings (144:2727) */
+.page.settings {
+  gap: 28px;
+}
+
+/* Two rows of cards: Semester | Modules | Storage, then Sorting (2 columns) | Owl */
+.settings__grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-auto-flow: row dense;
+  gap: 28px 24px;
+}
+
+.settings__card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 22px 24px 24px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-2xl);
+}
+.settings__card--semester,
+.settings__card--storage {
+  gap: 16px;
+}
+.settings__card--modules {
+  gap: 10px;
+  align-self: start;
+}
+.settings__card--sorting {
+  grid-column: span 2;
+  gap: 8px;
+  align-self: start;
+}
+.settings__card--owl {
+  gap: 8px;
+}
+.settings__card-title {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+/* Field labels on this screen: 14px medium */
+.settings__card .field__label {
+  font-size: 14px;
+  font-weight: 500;
+}
+
+/* ---------- Modules ---------- */
+.settings__modules {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.settings__module {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding: 12px 16px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  transition: border-color 120ms var(--ease-out);
+}
+.settings__module:hover {
+  border-color: var(--color-border-strong);
+}
+.settings__dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.settings__code {
+  min-width: 48px;
+  flex-shrink: 0;
+  font-family: var(--font-mono);
+  font-weight: 600;
+  font-variation-settings: normal;
+  font-size: 12px;
+  color: color-mix(in oklab, var(--mc) var(--module-text-mix, 100%), black);
+}
+.settings__name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--color-text);
+}
+.settings__row-action {
+  flex-shrink: 0;
+  margin: -2px -4px;
+  padding: 2px 4px;
+  border-radius: 4px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-text-muted);
+  white-space: nowrap;
+  transition: color 120ms var(--ease-out);
+}
+.settings__row-action:hover {
+  color: var(--color-text);
+}
+.settings__module--archived .settings__dot,
+.settings__module--archived .settings__code,
+.settings__module--archived .settings__name {
+  opacity: 0.45;
+}
+
+.settings__add {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  align-self: flex-start;
+  padding: 2px 4px;
+  margin: -2px -4px;
+  border-radius: 4px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--color-text);
+  transition: color 120ms var(--ease-out);
+}
+.settings__add:hover {
+  color: var(--color-primary-text, var(--color-primary));
+}
+
+/* Inline editor (Edit / + Add module) */
+.settings__module--editing {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  padding: 12px;
+  border-color: var(--color-border-strong);
+  background: var(--color-surface-2);
+}
+.settings__module--editing:hover {
+  border-color: var(--color-border-strong);
+}
+.settings__editor {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) 96px;
+  align-items: center;
+  gap: 10px;
+}
+.settings__swatch {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  transition:
+    transform 120ms var(--ease-out),
+    box-shadow 120ms var(--ease-out);
+}
+.settings__swatch:hover {
+  transform: scale(1.15);
+  box-shadow:
+    0 0 0 2px var(--color-surface-2),
+    0 0 0 4px var(--color-border-strong);
+}
+.settings__editor .settings__editor-input {
+  height: 36px;
+  padding: 0 10px;
+}
+.settings__editor-code {
+  font-family: var(--font-mono);
+  font-weight: 600;
+  font-variation-settings: normal;
+  font-size: 13px;
+}
+.settings__editor-actions {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.settings__editor-note {
+  margin-right: auto;
+  font-size: 12px;
+  color: var(--color-text-muted);
+}
+.settings__editor-error {
+  font-size: 12px;
+  color: var(--danger);
+}
+
+/* ---------- Storage ---------- */
+.settings__library {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+/* The button drops below the field when the card is too narrow to show the full path */
+.settings__library .input {
+  flex: 1 1 260px;
+  min-width: 0;
+  color: var(--color-text);
+  text-overflow: ellipsis;
+}
+.settings__library .btn {
+  height: 44px;
+  padding-block: 0;
+}
+.settings__hint {
+  font-size: 13px;
+  color: var(--color-text-muted);
+}
+.settings__group {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+/* Toggle (44:2216): 8px 14px items, 13px medium; selection uses the shared quiet segmented style */
+.settings__toggle .segmented__item {
+  height: auto;
+  padding: 8px 14px;
+  font-size: 13px;
+  line-height: normal;
+}
+
+/* ---------- Sorting / Owl rows ---------- */
+.settings__row {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  padding: 14px 0;
+}
+.settings__row + .settings__row {
+  border-top: 1px solid var(--color-border);
+}
+.settings__row-text {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.settings__row-title {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--color-text);
+}
+.settings__row-sub {
+  font-size: 13px;
+  color: var(--color-text-muted);
+}
+
+@media (max-width: 1099px) {
+  .settings__grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .settings__card--sorting {
+    grid-column: 1 / -1;
+  }
+}
+@media (max-width: 719px) {
+  .settings__grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .settings__row {
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+  .settings__row-text {
+    flex-basis: 220px;
+  }
+}

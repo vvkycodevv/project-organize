@@ -1,0 +1,105 @@
+/* Figma page: 534 x 755, padding 60 / 53 / 56, 14px gap, 10px lines, 3px radius.
+   All sizes are in cqw of the page width so the page scales cleanly. */
+.paper {
+  --paper-ink: #d9cdbb;
+  --paper-head: #9c8c76;
+  --paper-hl: #f2d27a;
+  position: relative;
+  container-type: inline-size;
+  width: 100%;
+  aspect-ratio: 534 / 755;
+  background: var(--color-paper);
+  border-radius: 4px;
+  overflow: hidden;
+  color: #2b241d;
+  flex-shrink: 0;
+}
+.paper__lines {
+  display: flex;
+  flex-direction: column;
+  gap: 2.62cqw;
+  padding: 11.24cqw 9.93cqw 10.49cqw;
+}
+.paper__heading {
+  display: block;
+  width: 57.94%;
+  height: 3.37cqw;
+  border-radius: 3px;
+  background: var(--paper-head);
+}
+.paper__line {
+  position: relative;
+  display: block;
+  height: 1.873cqw;
+  border-radius: 3px;
+  background: var(--paper-ink);
+}
+.paper__line--hl {
+  background: var(--paper-hl);
+}
+.paper__gap {
+  display: block;
+  height: 2.62cqw;
+}
+.paper__marker {
+  position: absolute;
+  left: -6.74cqw;
+  top: 50%;
+  transform: translateY(-50%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 3.75cqw;
+  height: 3.75cqw;
+  min-width: 14px;
+  min-height: 14px;
+  border-radius: 50%;
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+  font-size: max(9px, 2.06cqw);
+  font-weight: 600;
+}
+.paper__num {
+  position: absolute;
+  left: 50%;
+  bottom: 5.8cqw;
+  transform: translateX(-50%);
+  font-size: max(8px, 1.873cqw);
+  font-weight: 500;
+  color: var(--paper-head);
+}
+
+.mini-page {
+  position: relative;
+  display: block;
+  width: 64px;
+  height: 90px;
+  border-radius: 3px;
+  background: var(--color-paper);
+  overflow: hidden;
+  border: 2px solid transparent;
+}
+.mini-page--active {
+  border-color: var(--color-primary-border);
+}
+.mini-page__head,
+.mini-page__line {
+  position: absolute;
+  left: 8px;
+  border-radius: 1px;
+  background: var(--paper-ink, #d9cdbb);
+}
+.mini-page__head {
+  top: 10px;
+  width: 30px;
+  height: 4px;
+}
+.mini-page__line {
+  width: 44px;
+  height: 3px;
+}
+.mini-page__line:nth-of-type(2) { top: 20px; }
+.mini-page__line:nth-of-type(3) { top: 30px; }
+.mini-page__line:nth-of-type(4) { top: 40px; }
+.mini-page__line:nth-of-type(5) { top: 50px; }
+.mini-page__line:nth-of-type(6) { top: 60px; }

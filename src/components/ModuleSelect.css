@@ -1,0 +1,81 @@
+.mselect {
+  position: relative;
+  display: inline-flex;
+  height: 44px;
+  min-width: 0;
+}
+.mselect--field {
+  display: flex;
+  width: 100%;
+}
+.mselect__face {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  height: 100%;
+  padding: 0 12px 0 8px;
+  background: var(--color-bg);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  pointer-events: none;
+  transition: border-color 120ms var(--ease-out);
+}
+.mselect--field .mselect__face {
+  padding-left: 14px;
+}
+.mselect__chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: var(--radius-pill);
+  background: var(--color-surface-2);
+  border: 1px solid var(--color-border);
+}
+.mselect__dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+.mselect__code {
+  font-family: var(--font-mono);
+  font-weight: 600;
+  font-size: 12px;
+  color: var(--color-text);
+}
+.mselect__text {
+  font-size: 14px;
+  color: var(--color-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mselect__placeholder {
+  padding-left: 6px;
+  font-size: 14px;
+  color: var(--color-text-muted);
+  white-space: nowrap;
+}
+.mselect__native {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+  font-size: 14px;
+}
+.mselect:hover .mselect__face {
+  border-color: #73685a;
+}
+.mselect__native:focus-visible + .mselect__face,
+.mselect:focus-within .mselect__face {
+  border-color: var(--color-primary-border);
+  box-shadow: 0 0 0 3px var(--primary-tint-14);
+}
+.mselect__native option {
+  background: var(--color-surface);
+  color: var(--color-text);
+}

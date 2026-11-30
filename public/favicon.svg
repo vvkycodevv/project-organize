@@ -1,0 +1,20 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="36" height="36" viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="Art" clip-path="url(#clip0_0_23)">
+<path id="Vector" d="M26 0H10C4.47715 0 0 4.47715 0 10V26C0 31.5228 4.47715 36 10 36H26C31.5228 36 36 31.5228 36 26V10C36 4.47715 31.5228 0 26 0Z" fill="#E8C9A0"/>
+<path id="Vector_2" d="M18 31C10 31 7 26 7 20C7 16 8.5 13 10.5 11.5L9.5 7L13.8 9.6C15.2 9.1 16.6 9 18 9C19.4 9 20.8 9.1 22.2 9.6L26.5 7L25.5 11.5C27.5 13 29 16 29 20C29 26 26 31 18 31Z" fill="#D9A06A" stroke-width="1.2" stroke-linejoin="round" stroke="#3B2416"/>
+<path id="Vector_3" d="M14 22.7C16.3196 22.7 18.2 20.8196 18.2 18.5C18.2 16.1804 16.3196 14.3 14 14.3C11.6804 14.3 9.8 16.1804 9.8 18.5C9.8 20.8196 11.6804 22.7 14 22.7Z" fill="#F6DDBB" stroke-width="0.9" stroke="#3B2416"/>
+<path id="Vector_4" d="M22 22.7C24.3196 22.7 26.2 20.8196 26.2 18.5C26.2 16.1804 24.3196 14.3 22 14.3C19.6804 14.3 17.8 16.1804 17.8 18.5C17.8 20.8196 19.6804 22.7 22 22.7Z" fill="#F6DDBB" stroke-width="0.9" stroke="#3B2416"/>
+<path id="Vector_5" d="M14 20.6C15.1598 20.6 16.1 19.6598 16.1 18.5C16.1 17.3402 15.1598 16.4 14 16.4C12.8402 16.4 11.9 17.3402 11.9 18.5C11.9 19.6598 12.8402 20.6 14 20.6Z" fill="#3B2416"/>
+<path id="Vector_6" d="M22 20.6C23.1598 20.6 24.1 19.6598 24.1 18.5C24.1 17.3402 23.1598 16.4 22 16.4C20.8402 16.4 19.9 17.3402 19.9 18.5C19.9 19.6598 20.8402 20.6 22 20.6Z" fill="#3B2416"/>
+<path id="Vector_7" d="M14.7 18.5C15.0866 18.5 15.4 18.1866 15.4 17.8C15.4 17.4134 15.0866 17.1 14.7 17.1C14.3134 17.1 14 17.4134 14 17.8C14 18.1866 14.3134 18.5 14.7 18.5Z" fill="white"/>
+<path id="Vector_8" d="M22.7 18.5C23.0866 18.5 23.4 18.1866 23.4 17.8C23.4 17.4134 23.0866 17.1 22.7 17.1C22.3134 17.1 22 17.4134 22 17.8C22 18.1866 22.3134 18.5 22.7 18.5Z" fill="white"/>
+<path id="Vector_9" d="M16.8 21.6H19.2L18 23.8L16.8 21.6Z" fill="#F2B544" stroke-width="0.7" stroke-linejoin="round" stroke="#3B2416"/>
+<path id="Vector_10" d="M11 9.2L18 6.3L25 8.8L18 11.6L11 9.2Z" fill="#2B2420" stroke-width="0.9" stroke-linejoin="round" stroke="#3B2416"/>
+<path id="Vector_11" d="M18 8.6C20.6667 8.73333 22.5333 9.06667 23.6 9.6L23.7 12.6" stroke-width="0.9" stroke-linecap="round" stroke="#F3ECE0"/>
+</g>
+<defs>
+<clipPath id="clip0_0_23">
+<rect width="36" height="36" fill="white"/>
+</clipPath>
+</defs>
+</svg>

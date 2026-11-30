@@ -1,0 +1,159 @@
+.topbar {
+  position: relative;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  height: var(--topbar-h);
+  padding: 0 var(--page-x);
+  background: var(--color-surface);
+  border-bottom: 1px solid var(--color-border);
+  flex-shrink: 0;
+}
+.topbar--brand {
+  background: transparent;
+  border-bottom-color: transparent;
+}
+.topbar__spacer {
+  flex: 1;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  border-radius: var(--radius-md);
+}
+.brand__name {
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-variation-settings: 'SOFT' 0, 'WONK' 1;
+  font-size: 20px;
+  color: var(--color-text);
+  white-space: nowrap;
+}
+.logo-mark {
+  flex-shrink: 0;
+}
+
+/* Centered Dashboard / Timeline switch with a sliding indicator */
+.view-switch {
+  position: absolute;
+  left: 50%;
+  top: calc(50% + 0.5px);
+  transform: translate(-50%, -50%);
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  background: var(--color-bg);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+}
+/* The indicator spans the track; clip-path reveals the current tab, so the slide never touches layout */
+.view-switch__indicator {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  width: calc(100% - 8px);
+  height: calc(100% - 8px);
+  background: var(--color-primary);
+  clip-path: inset(0 var(--r, 0px) 0 var(--l, 0px) round var(--radius-sm));
+  transition: clip-path var(--dur-tab) var(--ease-in-out);
+}
+.view-switch__tab {
+  position: relative;
+  padding: 8px 18px;
+  border-radius: var(--radius-sm);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--color-text-muted);
+  transition: color var(--dur-tab) var(--ease-in-out);
+}
+.view-switch__tab:hover {
+  color: var(--color-text);
+}
+.view-switch__tab[aria-current='page'] {
+  color: var(--color-on-primary);
+}
+
+.topbar__search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 260px;
+  height: 40px;
+  padding: 0 12px;
+  background: var(--color-bg);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  font-size: 14px;
+  color: var(--color-text-muted);
+  flex-shrink: 1;
+  min-width: 40px;
+  overflow: hidden;
+  white-space: nowrap;
+  transition: border-color 120ms var(--ease-out);
+}
+.topbar__search:hover {
+  border-color: var(--color-border-strong);
+}
+.topbar__search img {
+  flex-shrink: 0;
+}
+
+.topbar__settings {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--radius-md);
+  background: var(--color-surface-2);
+  flex-shrink: 0;
+  transition: background-color 120ms var(--ease-out);
+}
+.topbar__settings:hover {
+  background: #4d443a;
+}
+.topbar__settings--on,
+.topbar__settings--on:hover {
+  background: var(--color-primary);
+}
+
+.topbar__avatar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 20px;
+  background: var(--avatar-bg);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-text);
+  flex-shrink: 0;
+  cursor: pointer;
+  transition: box-shadow 120ms var(--ease-out);
+}
+.topbar__avatar:hover,
+.topbar__avatar[aria-expanded='true'] {
+  box-shadow: 0 0 0 2px var(--color-border-strong);
+}
+
+/* Narrow windows: keep the tabs centred, shrink search to an icon */
+@media (max-width: 1100px) {
+  .topbar__search {
+    width: 40px;
+    justify-content: center;
+    padding: 0;
+  }
+  .topbar__search span {
+    display: none;
+  }
+}
+@media (max-width: 760px) {
+  .brand__name {
+    display: none;
+  }
+}

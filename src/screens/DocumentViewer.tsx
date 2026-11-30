@@ -1,0 +1,324 @@
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Link, useParams, useSearchParams } from 'react-router';
+import minusIcon from '../assets/icons/minus.svg';
+import plusIcon from '../assets/icons/plus.svg';
+import { Button, ButtonLink } from '../components/Button';
+import { Dialog } from '../components/Dialog';
+import { DocPreview } from '../components/DocPreview';
+import { ModuleChip } from '../components/ModuleChip';
+import { MiniPage } from '../components/PaperPage';
+import { APP_NAME } from '../config';
+import { fmtDate, plural } from '../lib/dates';
+import { getFile } from '../lib/fileStore';
+import { actions, docById, getState, moduleColor, useAppState } from '../state/store';
+import type { Doc } from '../state/types';
+import { useCornerOwl } from '../state/ui';
+import { NotesPanel } from './doc/NotesPanel';
+import { pageAnnotations, pinNumbers } from './doc/notes';
+import { DocNotFound, useDocScreen } from './doc/shared';
+import { useBack } from './doc/useBack';
+import './DocumentViewer.css';
+import { Icon } from '../components/Icon';
+
+const PAGE_W = 534;
+const PAGE_H = 755;
+const ZOOMS = [50, 75, 100, 125, 150, 175, 200];
+
+/** 2.10 Document Viewer, 2.11 Document Notes (?panel=notes) and 2.11e (no notes). Supports ?page=N. */
+export function DocumentViewer() {
+  const { id } = useParams();
+  const state = useAppState();
+  const doc = docById(state, id);
+  // 2.10 / 2.11 have no corner owl.
+  useCornerOwl('idle', null, true);
+
+  useEffect(() => {
+    if (id && docById(getState(), id)) actions.markOpened(id);
+  }, [id]);
+
+  if (!doc) return <DocNotFound />;
+  return <ViewerBody key={doc.id} doc={doc} color={moduleColor(state, doc.module)} />;
+}
+
+function ViewerBody({ doc, color }: { doc: Doc; color: string }) {
+  useDocScreen(doc.id);
+  const back = useBack();
+  const [params, setParams] = useSearchParams();
+  const notesOpen = params.get('panel') === 'notes';
+  const pages = Math.max(1, doc.pages || 1);
+  const page = Math.min(pages, Math.max(1, parseInt(params.get('page') ?? '1', 10) || 1));
+  const [zoom, setZoom] = useState(100);
+  const [dialog, setDialog] = useState<'demo' | 'missing' | null>(null);
+  const pins = useMemo(() => pinNumbers(doc), [doc]);
+
+  // The page renderer only needs a new document object when the file itself changes,
+  // so adding notes or marking it opened does not re-render the PDF page.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const previewDoc = useMemo(() => doc, [doc.id, doc.hasFile, doc.kind, doc.pages]);
+
+  const setPage = useCallback(
+    (p: number) => {
+      const n = Math.min(pages, Math.max(1, p));
+      setParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          if (n === 1) next.delete('page');
+          else next.set('page', String(n));
+          return next;
+        },
+        { replace: true },
+      );
+    },
+    [pages, setParams],
+  );
+
+  const toggleNotes = () =>
+    setParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        if (notesOpen) next.delete('panel');
+        else next.set('panel', 'notes');
+        return next;
+      },
+      { replace: true },
+    );
+
+  // Keyboard paging: ArrowLeft/Right and PageUp/Down (not while typing).
+  const pageRef = useRef(page);
+  pageRef.current = page;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      const t = e.target as HTMLElement | null;
+      if (t?.closest('input, textarea, select, [contenteditable="true"], [role="menu"], [role="radiogroup"], dialog')) return;
+      const d = e.key === 'ArrowRight' || e.key === 'PageDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'PageUp' ? -1 : 0;
+      if (!d) return;
+      e.preventDefault();
+      // Update the ref right away so fast key repeats count every press before React re-renders.
+      const n = Math.min(pages, Math.max(1, pageRef.current + d));
+      pageRef.current = n;
+      setPage(n);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [setPage, pages]);
+
+  // 100% = the Figma page (534 x 755), shrunk to fit the viewer on smaller windows.
+  const stageRef = useRef<HTMLDivElement>(null);
+  const [fit, setFit] = useState(PAGE_W);
+  useLayoutEffect(() => {
+    const el = stageRef.current;
+    if (!el) return;
+    const update = () => {
+      const w = el.clientWidth - 24;
+      const h = el.clientHeight;
+      setFit(Math.round(Math.max(160, Math.min(PAGE_W, w, (h * PAGE_W) / PAGE_H))));
+    };
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const width = Math.round((fit * zoom) / 100);
+
+  // Keep the current page's thumbnail in view by scrolling the rail itself. Not scrollIntoView():
+  // in Chromium that moves the sequential focus starting point, so the next Tab would jump into the rail.
+  const railRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    stageRef.current?.scrollTo({ top: 0 });
+    const reveal = () => {
+      const rail = railRef.current;
+      const thumb = rail?.querySelector<HTMLElement>(`[data-viewer-thumb="${page}"]`);
+      if (!rail || !thumb) return;
+      const r = rail.getBoundingClientRect();
+      const t = thumb.getBoundingClientRect();
+      const padTop = parseFloat(getComputedStyle(rail).paddingTop) || 0;
+      const padBottom = parseFloat(getComputedStyle(rail).paddingBottom) || 0;
+      if (t.top < r.top + padTop) rail.scrollTop += t.top - r.top - padTop;
+      else if (t.bottom > r.bottom - padBottom) rail.scrollTop += t.bottom - r.bottom + padBottom;
+    };
+    reveal();
+    // Web fonts arriving after the first layout change the thumbnail label heights: check again once they are in.
+    let live = true;
+    void document.fonts?.ready.then(() => live && reveal());
+    return () => {
+      live = false;
+    };
+  }, [page]);
+
+  const zoomStep = (d: number) => setZoom((z) => ZOOMS[Math.min(ZOOMS.length - 1, Math.max(0, ZOOMS.indexOf(z) + d))]);
+
+  const openExternally = async () => {
+    if (!doc.hasFile) return setDialog('demo');
+    const blob = await getFile(doc.id).catch(() => undefined);
+    if (!blob) return setDialog('missing');
+    const url = URL.createObjectURL(blob);
+    window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    if (doc.kind === 'PDF') {
+      const w = window.open(url, '_blank');
+      if (w) {
+        w.opener = null;
+        return;
+      }
+    }
+    // Office files and Markdown open with the default app after download (also the fallback if pop-ups are blocked).
+    const a = document.createElement('a');
+    a.href = url;
+    if (doc.kind === 'PDF') {
+      a.target = '_blank';
+      a.rel = 'noopener';
+    } else a.download = doc.fileName;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  };
+
+  const ann = notesOpen && !doc.hasFile ? pageAnnotations(doc, page, pins) : { highlights: [] as number[], markers: [] as [number, string][] };
+
+  return (
+    <div className={`page page--fit viewer${notesOpen ? ' viewer--notes' : ''}`}>
+      <header className="viewer__header">
+        <button type="button" className="viewer__back" onClick={back}>
+          <Icon name="back" />
+          Back
+        </button>
+        <div className="viewer__titles">
+          <h1 className="viewer__title" title={doc.title}>
+            {doc.title}
+          </h1>
+          <div className="viewer__meta">
+            {doc.module ? (
+              <Link to={`/modules/${doc.module}`} className="viewer__chip" aria-label={`Module ${doc.module}, open module`}>
+                <ModuleChip code={doc.module} color={color} />
+              </Link>
+            ) : (
+              <Link to="/review" className="viewer__chip">
+                <ModuleChip label="Unsorted" color="var(--color-text-muted)" />
+              </Link>
+            )}
+            <span className="viewer__info">
+              {fmtDate(doc.date)} · {doc.kind} · {plural(pages, 'page')}
+            </span>
+          </div>
+        </div>
+        <div className="viewer__actions">
+          <Button variant="secondary" onClick={toggleNotes} aria-expanded={notesOpen}>
+            {notesOpen ? 'Hide notes' : 'Take notes'}
+          </Button>
+          <ButtonLink variant="secondary" to={`/doc/${doc.id}/details`} state={{ fromViewer: doc.id }}>
+            Edit details
+          </ButtonLink>
+          <Button variant="primary" onClick={() => void openExternally()}>
+            Open externally
+          </Button>
+        </div>
+      </header>
+
+      <div className="viewer__split">
+        <section className="viewer__panel" aria-label={`${doc.title}, page ${page} of ${pages}`}>
+          <nav className="viewer__rail" aria-label="Pages" ref={railRef}>
+            {Array.from({ length: pages }, (_, i) => i + 1).map((p) => (
+              <button
+                key={p}
+                type="button"
+                data-viewer-thumb={p}
+                className={`viewer__thumb${p === page ? ' viewer__thumb--on' : ''}`}
+                aria-label={`Page ${p}`}
+                aria-current={p === page ? 'page' : undefined}
+                onClick={() => setPage(p)}
+              >
+                {doc.hasFile ? <LazyThumb doc={previewDoc} page={p} active={p === page} /> : <MiniPage active={p === page} />}
+                <span className="viewer__thumb-num">{p}</span>
+              </button>
+            ))}
+          </nav>
+
+          <div className="viewer__stage" ref={stageRef}>
+            <div className="viewer__page" style={{ width }}>
+              <DocPreview
+                key={doc.hasFile && doc.kind === 'PDF' ? zoom : undefined}
+                doc={previewDoc}
+                page={page}
+                highlights={ann.highlights}
+                markers={ann.markers}
+              />
+            </div>
+          </div>
+
+          <div className="viewer__controls">
+            <span className="viewer__page-of" aria-live="polite">
+              Page {page} of {pages}
+            </span>
+            <span className="viewer__divider" aria-hidden="true" />
+            <div className="viewer__zoom" role="group" aria-label="Zoom">
+              <button type="button" className="viewer__zoom-btn" aria-label="Zoom out" disabled={zoom <= ZOOMS[0]} onClick={() => zoomStep(-1)}>
+                <img src={minusIcon} alt="" width={16} height={16} />
+              </button>
+              <span className="viewer__zoom-level">{zoom}%</span>
+              <button
+                type="button"
+                className="viewer__zoom-btn"
+                aria-label="Zoom in"
+                disabled={zoom >= ZOOMS[ZOOMS.length - 1]}
+                onClick={() => zoomStep(1)}
+              >
+                <img src={plusIcon} alt="" width={16} height={16} />
+              </button>
+            </div>
+          </div>
+        </section>
+
+        {notesOpen && <NotesPanel doc={doc} page={page} pins={pins} onGoToPage={setPage} />}
+      </div>
+
+      <Dialog
+        open={dialog !== null}
+        onClose={() => setDialog(null)}
+        title={dialog === 'missing' ? 'File not found' : 'This is a demo document'}
+        actions={
+          <Button variant="primary" onClick={() => setDialog(null)}>
+            {dialog === 'missing' ? 'OK' : 'Got it'}
+          </Button>
+        }
+      >
+        {dialog === 'missing'
+          ? 'The file for this document is no longer stored on this computer. Drop it again to bring it back.'
+          : `Demo documents come without a file, so there is nothing to open outside ${APP_NAME}. Drop your own files on the owl to try it with real ones.`}
+      </Dialog>
+    </div>
+  );
+}
+
+/** Rail thumbnail of a real file: rendered only once it scrolls into view. */
+function LazyThumb({ doc, page, active }: { doc: Doc; page: number; active: boolean }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const [visible, setVisible] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || visible) return;
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setVisible(true);
+          io.disconnect();
+        }
+      },
+      { rootMargin: '200px' },
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, [visible]);
+  const preview = <DocPreview doc={doc} page={page} highlights={[]} showPageNumber={false} />;
+  return (
+    <span ref={ref} className={`viewer__lazy${active ? ' viewer__lazy--on' : ''}`} aria-hidden="true">
+      {!visible ? (
+        <MiniPage />
+      ) : doc.kind === 'PDF' ? (
+        preview
+      ) : (
+        // Text pages are laid out at the full page width and scaled down, so the thumbnail is a true miniature.
+        <span className="viewer__lazy-scale">{preview}</span>
+      )}
+    </span>
+  );
+}

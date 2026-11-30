@@ -1,0 +1,295 @@
+/* 2.8 Timeline (144:2722) */
+.tl {
+  gap: 28px;
+  padding-bottom: 160px;
+}
+.tl__header {
+  position: relative;
+  z-index: 3;
+}
+
+.tl__area {
+  --head: 47px;
+  --axis: calc(var(--head) + (100% - var(--head)) / 2);
+  position: relative;
+  z-index: 2;
+  flex: 1 1 auto;
+  min-height: 440px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-2xl);
+  overflow: hidden;
+}
+
+/* Week columns with the header strip */
+.tl__grid {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: repeat(var(--weeks), 1fr);
+}
+.tl__grid::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: var(--head);
+  /* surface-2 at 55%, follows the theme */
+  background: color-mix(in srgb, var(--color-surface-2) 55%, transparent);
+  border-bottom: 1px solid var(--color-border);
+  pointer-events: none;
+}
+.tl__col {
+  position: relative;
+  height: 100%;
+  border-right: 1px solid var(--color-border);
+  transition: background-color 120ms var(--ease-out);
+}
+.tl__col:last-of-type {
+  border-right: 0;
+}
+.tl__col:hover {
+  background: color-mix(in srgb, var(--color-text) 2.5%, transparent);
+}
+.tl__col:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--color-focus, var(--color-primary));
+}
+.tl__col--now,
+.tl__col--now:hover {
+  /* primary at 6% (rgba(232, 201, 160, 0.06) in the dark theme) */
+  background: color-mix(in srgb, var(--color-primary) 6%, transparent);
+}
+.tl__col-label {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 15px;
+  z-index: 1;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--color-text-muted);
+}
+/* As in Figma 2.8 the selected week's label looks like the others; the week summary below names it. */
+.tl__col--now .tl__col-label {
+  font-weight: 600;
+  color: var(--color-primary-text, var(--color-primary));
+}
+
+.tl__axis {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(var(--axis) - 1px);
+  height: 2px;
+  background: var(--color-border-strong);
+  pointer-events: none;
+}
+.tl__today-line {
+  position: absolute;
+  top: var(--head);
+  bottom: 0;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--color-primary);
+  pointer-events: none;
+}
+/* Caps the today line on the header edge, so a full stack of this week's tiles never runs under it */
+.tl__today-pill {
+  position: absolute;
+  top: calc(var(--head) - 10px);
+  z-index: 2;
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+  font-size: 11px;
+  font-weight: 600;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+/* Markers: a stack of file tiles on a 48px stem in the module colour */
+.tl__markers {
+  display: contents;
+}
+.tl__marker {
+  position: absolute;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 32px;
+  transform: translateX(-50%);
+}
+/* Stems meet the middle of the 2px axis (Figma markers end / start at axis y + 1) */
+.tl__marker--above {
+  bottom: calc(100% - var(--axis));
+}
+.tl__marker--below {
+  top: var(--axis);
+}
+.tl__tiles {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+.tl__stem {
+  display: block;
+  width: 2px;
+  height: 48px;
+  flex-shrink: 0;
+}
+.tl__tile {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 36px;
+  border-radius: 6px;
+  border: 1.5px solid var(--c);
+  background: color-mix(in srgb, var(--c) 8%, var(--color-surface));
+  /* module colour as ink; darkened in the light theme so labels stay readable */
+  color: color-mix(in oklab, var(--c) var(--module-text-mix, 100%), black);
+  font-family: var(--font-mono);
+  font-weight: 600;
+  font-size: 11px;
+  transition:
+    background-color 120ms var(--ease-out),
+    color 120ms var(--ease-out),
+    box-shadow 120ms var(--ease-out);
+}
+/* Hovered tile (74:2578): filled with the module colour, no ring */
+.tl__tile--on,
+.tl__tile:focus-visible {
+  background: var(--c);
+  color: var(--color-on-primary);
+}
+.tl__tile:focus-visible {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--c) 35%, transparent);
+}
+/* "+N more": the dashed outline says "more"; no tint behind the muted label so it stays legible */
+.tl__tile--more {
+  --c: var(--color-text-muted);
+  border-style: dashed;
+  background: var(--color-surface);
+  font-family: var(--font-sans);
+  font-weight: 600;
+  font-size: 11px;
+}
+.tl__tile--more:hover,
+.tl__tile--more:focus-visible {
+  /* muted at 12% (rgba(171, 158, 140, 0.12) in the dark theme) */
+  background: color-mix(in srgb, var(--color-text-muted) 12%, transparent);
+  color: var(--color-text);
+}
+
+/* Hover card (Document Card with primary border) and 16px connector */
+.tl__hover {
+  position: absolute;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  transform: translateY(-50%);
+  animation: tl-hover-in 140ms var(--ease-out);
+}
+.tl__hover--left {
+  flex-direction: row-reverse;
+  transform: translate(-100%, -50%);
+}
+@keyframes tl-hover-in {
+  from {
+    opacity: 0;
+  }
+}
+.tl__connector {
+  width: 16px;
+  height: 2px;
+  background: var(--color-primary);
+  flex-shrink: 0;
+}
+.tl__hover-card {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  width: 320px;
+  padding: 12px 16px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-primary-border);
+  border-radius: var(--radius-lg);
+  filter: drop-shadow(var(--shadow-hover-card, 0 8px 12px rgba(0, 0, 0, 0.35)));
+}
+.tl__hover-info {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.tl__hover-title {
+  font-size: 14px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tl__hover-meta {
+  font-size: 12px;
+  color: var(--color-text-muted);
+}
+
+/* Selected week */
+.tl__selected {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.tl__selected-title {
+  font-size: 16px;
+  font-weight: 600;
+}
+.tl__week-docs {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 16px;
+}
+
+/* 2.8e empty (46:1906): 542 wide card, left edge at 240px of 1790, centred on the axis.
+   On narrower windows it slides left so it stays clear of the today line, as in the design. */
+.tl__empty {
+  position: absolute;
+  left: clamp(16px, calc(var(--today, 50%) - 570px), 13.4%);
+  top: var(--axis);
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  width: min(542px, calc(100% - 32px));
+  padding: 28px 40px;
+  text-align: center;
+  transform: translateY(-50%);
+}
+.tl__empty-title {
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-variation-settings: 'SOFT' 0, 'WONK' 1;
+  font-size: 24px;
+  color: var(--color-text);
+}
+.tl__empty-text {
+  max-width: 460px;
+  font-size: 14px;
+  color: var(--color-text-muted);
+}
+@media (max-width: 1100px) {
+  .tl__area {
+    min-height: 400px;
+  }
+  .tl__col-label {
+    font-size: 11px;
+  }
+}

@@ -1,0 +1,52 @@
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: var(--radius-pill);
+  background: var(--color-surface-2);
+  border: 1px solid var(--color-border);
+  color: var(--color-text);
+  font-size: 12px;
+  line-height: normal;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.chip__dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+/* Plex Mono's normal line box is 15px in the browser, 16px in Figma: pin it so code-only chips are 30px tall */
+.chip__code {
+  font-family: var(--font-mono);
+  font-weight: 600;
+  font-size: 12px;
+  line-height: 16px;
+  font-variation-settings: normal;
+}
+.chip__label {
+  font-weight: 500;
+}
+.chip--selected {
+  background: var(--color-primary);
+  border-color: var(--color-primary);
+  color: var(--color-on-primary);
+}
+.chip--button {
+  cursor: pointer;
+  transition:
+    border-color 120ms var(--ease-out),
+    background-color 120ms var(--ease-out);
+}
+.chip--button:hover:not(.chip--selected) {
+  border-color: var(--color-border-strong);
+  background: #4d443a;
+}
+
+.module-dot {
+  display: inline-block;
+  border-radius: 50%;
+  flex-shrink: 0;
+}

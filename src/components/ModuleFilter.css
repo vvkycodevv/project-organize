@@ -1,0 +1,151 @@
+.mfilter {
+  position: relative;
+  flex-shrink: 0;
+}
+.mfilter__trigger {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 44px;
+  padding: 0 12px 0 14px;
+  background: var(--color-surface-2);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  color: var(--color-text);
+  transition: border-color 160ms var(--ease-out);
+}
+.mfilter__trigger:hover {
+  border-color: #73685a;
+}
+/* Figma: 1.5px primary stroke drawn inside, same size as closed. Browsers snap a 1.5px
+   border to 1px, so draw 1px + a 0.5px inset ring and keep the closed padding (no shift). */
+.mfilter__trigger--open,
+.mfilter__trigger--open:hover {
+  border-color: var(--color-primary-border);
+  box-shadow: inset 0 0 0 0.5px var(--color-primary-border);
+}
+.mfilter__label {
+  font-size: 14px;
+  font-weight: 600;
+}
+.mfilter__dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.mfilter__code {
+  font-family: var(--font-mono);
+  font-weight: 600;
+  font-size: 14px;
+}
+.mfilter__name {
+  font-size: 13px;
+  color: var(--color-text-muted);
+  white-space: nowrap;
+}
+
+.mfilter__menu {
+  position: absolute;
+  top: calc(100% + 6.5px);
+  right: 0;
+  z-index: 40;
+  width: 320px;
+  display: flex;
+  flex-direction: column;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-menu);
+  overflow: hidden;
+  transform-origin: top right;
+  animation: mfilter-in var(--dur-menu) var(--ease-out);
+}
+@keyframes mfilter-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+}
+.mfilter__header {
+  padding: 14px 20px 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-text-muted);
+}
+.mfilter__group {
+  display: flex;
+  flex-direction: column;
+  padding: 4px 8px 6px;
+}
+.mfilter__group--modules {
+  gap: 2px;
+  padding: 6px 8px 8px;
+}
+.mfilter__divider {
+  height: 1px;
+  background: var(--color-border);
+}
+.mfilter__option {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  height: 40px;
+  padding: 0 10px 0 12px;
+  border-radius: var(--radius-md);
+  text-align: left;
+  color: var(--color-text);
+}
+.mfilter__option:hover,
+.mfilter__option:focus-visible {
+  background: rgba(232, 201, 160, 0.07);
+  box-shadow: none;
+}
+.mfilter__option:focus-visible {
+  outline: 2px solid var(--color-focus, var(--color-primary));
+  outline-offset: -2px;
+}
+.mfilter__option--on,
+.mfilter__option--on:hover,
+.mfilter__option--on:focus-visible {
+  background: var(--primary-tint-14);
+}
+/* Muted ink drops under 4.5:1 on the selected and hover tints; use the full text colour there */
+.mfilter__option:hover .mfilter__option-name,
+.mfilter__option:hover .mfilter__count,
+.mfilter__option--on .mfilter__option-name,
+.mfilter__option--on .mfilter__count {
+  color: var(--color-text);
+}
+.mfilter__option-label {
+  flex: 1;
+  font-size: 14px;
+  font-weight: 600;
+}
+.mfilter__option-code {
+  width: 44px;
+  font-family: var(--font-mono);
+  font-weight: 600;
+  font-size: 13px;
+}
+.mfilter__option-name {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  color: var(--color-text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mfilter__count {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--color-text-muted);
+}
+.mfilter__check {
+  opacity: 0;
+}
+.mfilter__option--on .mfilter__check {
+  opacity: 1;
+}

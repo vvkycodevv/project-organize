@@ -1,0 +1,221 @@
+/* 2.0 Sign in / Create account (from 2.1 Welcome, 144:2715) */
+.auth {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+  background: var(--color-bg);
+  animation: auth-in var(--dur-nav) var(--ease-out);
+}
+@keyframes auth-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* Brand on the onboarding screens is a little larger than in the top bar: 40px mark, 22px name, 12px gap */
+.auth__brand .brand {
+  gap: 12px;
+}
+.auth__brand .logo-mark {
+  width: 40px;
+  height: 40px;
+}
+.auth__brand .brand__name {
+  font-size: 24px;
+}
+
+/* Hero + illustration. The bottom padding mirrors the brand bar so both blocks
+   are centred on the full window, like the 1920 x 1080 frame. */
+.auth__main {
+  flex: 1 0 auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, min(920px, 52%));
+  column-gap: 48px;
+  align-items: safe center;
+  padding: 0 var(--page-x) var(--topbar-h);
+}
+
+/* Intro (62:2413): hero copy above the account form */
+.auth__intro {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 40px;
+  min-width: 0;
+}
+.auth__hero {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+.auth__title {
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-variation-settings: 'SOFT' 0, 'WONK' 1;
+  font-size: clamp(44px, 3.334vw, 64px);
+  line-height: 1.04;
+  color: var(--color-text);
+}
+.auth__text {
+  width: min(560px, 100%);
+  font-size: clamp(17px, 1.042vw, 20px);
+  line-height: 1.5;
+  color: var(--color-text-muted);
+}
+/* Account form: tabs, fields, one primary action */
+.auth__form-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  width: min(420px, 100%);
+}
+.auth__tabs.segmented {
+  display: flex;
+  width: 100%;
+}
+.auth__tabs .segmented__item {
+  flex: 1 1 0;
+  height: 40px;
+  font-size: 14px;
+}
+.auth__form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.auth__form .input {
+  width: 100%;
+}
+.auth__submit {
+  width: 100%;
+  margin-top: 8px;
+}
+.auth__note {
+  font-size: 13px;
+  color: var(--color-text-muted);
+}
+
+/* Illustration card (62:2423): 920 x 800, 32px radius */
+.auth__card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  height: min(800px, max(520px, calc(100dvh - 2 * var(--topbar-h) - 48px)));
+  margin: 0;
+  padding-bottom: 74px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 32px;
+  overflow: hidden;
+}
+.auth__stage-wrap {
+  position: relative;
+  flex: 1 1 auto;
+  align-self: stretch;
+  min-height: 0;
+}
+.auth__stage {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 918px;
+  height: 600px;
+  transform-origin: center;
+}
+.auth__paths {
+  position: absolute;
+  left: 49px;
+  top: -1px;
+  max-width: none;
+}
+
+/* File tiles (62:2429 ...): paper, 3px module border */
+.auth__file {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 80px;
+  height: 100px;
+  background: var(--color-paper);
+  border: 3px solid var(--file);
+  border-radius: var(--radius-lg);
+  box-shadow: 0 6px 12px 0 rgba(0, 0, 0, 0.3);
+  font-family: var(--font-mono);
+  font-weight: 600;
+  font-variation-settings: normal;
+  font-size: 14px;
+  color: var(--color-bg);
+}
+.auth__owl {
+  position: absolute;
+  left: 309px;
+  top: 281px;
+}
+
+.auth__caption {
+  margin-top: 31px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--color-text-muted);
+  text-align: center;
+}
+
+/* Sorted Shelf (62:2463) */
+.auth__shelf {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  max-width: calc(100% - 32px);
+  margin-top: 15px;
+  padding: 14px 16px;
+  border-radius: var(--radius-2xl);
+  background: var(--color-bg);
+}
+.auth__chip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--chip) 14%, transparent);
+  color: color-mix(in oklab, var(--chip) var(--module-text-mix, 100%), black);
+  font-family: var(--font-mono);
+  font-weight: 600;
+  font-variation-settings: normal;
+  font-size: 13px;
+}
+.auth__chip-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--chip);
+  flex-shrink: 0;
+}
+
+/* Light appearance: the tile label uses the ink colour instead of the (now light) background */
+:root[data-theme='light'] .auth__file {
+  color: var(--color-text);
+  box-shadow: 0 6px 12px 0 rgba(60, 40, 20, 0.16);
+}
+
+/* Narrow windows: illustration goes below the intro */
+@media (max-width: 1099px) {
+  .auth__main {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 40px;
+    align-content: start;
+    padding-top: 40px;
+    padding-bottom: 48px;
+  }
+  .auth__card {
+    height: auto;
+    padding-bottom: 40px;
+  }
+  .auth__stage-wrap {
+    flex: none;
+    aspect-ratio: 918 / 600;
+  }
+}

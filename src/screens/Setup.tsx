@@ -1,0 +1,488 @@
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent, type PointerEvent } from 'react';
+import { Navigate, useLocation, useNavigate } from 'react-router';
+import { Button } from '../components/Button';
+import { Field, Input } from '../components/Input';
+import { BrandBar } from '../components/TopBar';
+import { Owl, type OwlMood } from '../components/Owl/Owl';
+import { SpeechBubble } from '../components/SpeechBubble';
+import { fmtDate, parseDisplayDate } from '../lib/dates';
+import { usePrefersReducedMotion } from '../lib/usePrefersReducedMotion';
+import { useRouteFocus, useScreenTitle } from '../lib/useScreenFocus';
+import { DEMO_MODULES } from '../state/demo';
+import { cleanCode, cycleColor, nextModuleColor, suggestCode } from '../lib/modules';
+import { actions, getState, uid, useStore } from '../state/store';
+import type { Module } from '../state/types';
+import dragHandle from '../assets/icons/setup-drag-handle.svg';
+import './Setup.css';
+import { Icon } from '../components/Icon';
+
+// ---------- screen ----------
+
+/** 2.2 Setup (144:2716) and 2.3 Setup / Modules (144:2717). */
+export function Setup({ step }: { step: 1 | 2 }) {
+  // Setup only runs once; afterwards semester and modules are edited in Settings (browser Back lands on the dashboard).
+  const onboarded = useStore((s) => s.onboarded);
+  const signedIn = useStore((s) => !!s.account);
+  const rootRef = useRef<HTMLDivElement>(null);
+  useScreenTitle(`Set up, step ${step} of 2`);
+  useRouteFocus(step === 1 ? '/setup' : '/setup/modules', rootRef);
+  if (!signedIn) return <Navigate to="/" replace />;
+  if (onboarded) return <Navigate to="/dashboard" replace />;
+  return (
+    <div key={step} ref={rootRef} tabIndex={-1} className={`setup setup--step${step}`}>
+      <div className="setup__brand">
+        <BrandBar />
+      </div>
+      {step === 1 ? <SemesterStep /> : <ModulesStep />}
+    </div>
+  );
+}
+
+function SetupMascot({ mood, children }: { mood: OwlMood; children: string }) {
+  const bubbles = useStore((s) => s.settings.speechBubbles);
+  return (
+    <div className="setup__mascot">
+      {bubbles && <SpeechBubble className="setup__bubble">{children}</SpeechBubble>}
+      <Owl mood={mood} size={190} />
+    </div>
+  );
+}
+
+function Progress({ step }: { step: 1 | 2 }) {
+  return (
+    <div className="setup__progress" aria-hidden="true">
+      <span className="setup__progress-step setup__progress-step--done" />
+      <span className={`setup__progress-step${step === 2 ? ' setup__progress-step--done' : ''}`} />
+    </div>
+  );
+}
+
+function Heading({ step, title, sub }: { step: 1 | 2; title: string; sub: string }) {
+  return (
+    <div className="setup__heading">
+      <p className="setup__step">Step {step} of 2</p>
+      <h1 className="setup__title" id="setup-title">
+        {title}
+      </h1>
+      <p className="setup__sub">{sub}</p>
+    </div>
+  );
+}
+
+// ---------- 2.2 step 1: semester ----------
+
+type SemesterKey = 'university' | 'semesterName' | 'start';
+const SEMESTER_FIELDS: { key: SemesterKey; label: string; placeholder?: string; autoComplete: string }[] = [
+  { key: 'university', label: 'University', autoComplete: 'organization' },
+  { key: 'semesterName', label: 'Semester', placeholder: 'Autumn 2026', autoComplete: 'off' },
+  { key: 'start', label: 'Semester start date', placeholder: 'dd/mm/yyyy', autoComplete: 'off' },
+];
+
+function semesterError(key: SemesterKey, value: string): string | undefined {
+  const v = value.trim();
+  if (key === 'university') return v ? undefined : 'Enter your university.';
+  if (key === 'semesterName') return v ? undefined : 'Enter your semester, for example Autumn 2026.';
+  if (!v) return 'Enter the first day of the semester.';
+  return parseDisplayDate(v) ? undefined : 'Use the format dd/mm/yyyy, for example 14/09/2026.';
+}
+
+function SemesterStep() {
+  const navigate = useNavigate();
+  const [values, setValues] = useState<Record<SemesterKey, string>>(() => {
+    const s = getState().settings;
+    return { university: s.university, semesterName: s.semesterName, start: s.semesterStart ? fmtDate(s.semesterStart) : '' };
+  });
+  const [errors, setErrors] = useState<Partial<Record<SemesterKey, string>>>({});
+  const inputs = useRef<Partial<Record<SemesterKey, HTMLInputElement | null>>>({});
+
+  const change = (key: SemesterKey, value: string) => {
+    setValues((v) => ({ ...v, [key]: value }));
+    if (errors[key]) setErrors((e) => ({ ...e, [key]: semesterError(key, value) }));
+  };
+
+  // Validate on blur once something was typed, so tabbing through doesn't nag.
+  const blur = (key: SemesterKey) => {
+    if (values[key].trim() || errors[key]) setErrors((e) => ({ ...e, [key]: semesterError(key, values[key]) }));
+  };
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    const next: Partial<Record<SemesterKey, string>> = {};
+    for (const f of SEMESTER_FIELDS) next[f.key] = semesterError(f.key, values[f.key]);
+    setErrors(next);
+    const first = SEMESTER_FIELDS.find((f) => next[f.key]);
+    if (first) {
+      inputs.current[first.key]?.focus();
+      return;
+    }
+    actions.updateSettings({
+      university: values.university.trim(),
+      semesterName: values.semesterName.trim(),
+      semesterStart: parseDisplayDate(values.start)!,
+    });
+    navigate('/setup/modules', { state: { fromStep1: true } });
+  };
+
+  return (
+    <>
+      <main className="setup__main">
+        <form className="setup__card" onSubmit={submit} noValidate aria-labelledby="setup-title">
+          <Progress step={1} />
+          <Heading step={1} title="Tell us about your semester" sub="We use this to place every file on the right week" />
+          {SEMESTER_FIELDS.map((f) => (
+            <Field key={f.key} label={f.label} error={errors[f.key]}>
+              {(id, describedBy) => (
+                <Input
+                  ref={(el) => {
+                    inputs.current[f.key] = el;
+                  }}
+                  id={id}
+                  className="setup__input"
+                  value={values[f.key]}
+                  onChange={(e) => change(f.key, e.target.value)}
+                  onBlur={() => blur(f.key)}
+                  invalid={!!errors[f.key]}
+                  aria-describedby={describedBy}
+                  aria-required="true"
+                  placeholder={f.placeholder}
+                  autoComplete={f.autoComplete}
+                />
+              )}
+            </Field>
+          ))}
+          <div className="setup__actions">
+            <Button variant="primary" type="submit">
+              Continue
+            </Button>
+          </div>
+        </form>
+      </main>
+      <SetupMascot mood="idle">Where are you studying?</SetupMascot>
+    </>
+  );
+}
+
+// ---------- 2.3 step 2: modules ----------
+
+interface Row {
+  id: string;
+  name: string;
+  code: string;
+  color: string;
+  archived?: boolean;
+}
+
+type RowErrors = Record<string, { name?: string; code?: string }>;
+
+/** Rows survive "Back" within the session (until the stored modules change, e.g. a new demo scenario). */
+let draft: { base: Module[]; rows: Row[] } | null = null;
+
+function initialRows(): Row[] {
+  const modules = getState().modules;
+  if (draft && draft.base === modules) return draft.rows;
+  const src = modules.length ? modules : DEMO_MODULES;
+  return src.map((m) => ({ id: uid('m'), name: m.name, code: m.code, color: m.color, archived: m.archived }));
+}
+
+/** Validates the rows and builds the module list (empty rows are skipped, empty codes suggested). */
+function checkRows(rows: Row[]) {
+  const errors: RowErrors = {};
+  const filled = rows.filter((r) => r.name.trim() || r.code);
+  const owner = new Map<string, string>();
+  for (const r of filled) {
+    if (!r.name.trim()) (errors[r.id] ??= {}).name = 'Add a name for this module.';
+    if (!r.code) continue;
+    if (owner.has(r.code)) {
+      const by = owner.get(r.code);
+      (errors[r.id] ??= {}).code = `${r.code} is already used${by ? ` by ${by}` : ''}. Codes must be unique.`;
+    } else owner.set(r.code, r.name.trim());
+  }
+  const taken = new Set(owner.keys());
+  const suggested: Record<string, string> = {};
+  const modules: Module[] = filled.map((r, i) => {
+    let code = r.code;
+    if (!code) {
+      code = suggestCode(r.name, taken) || suggestCode(`Module ${i + 1}`, taken);
+      suggested[r.id] = code;
+      taken.add(code);
+    }
+    return { code, name: r.name.trim(), color: r.color, ...(r.archived ? { archived: true } : {}) };
+  });
+  return { errors, suggested, modules, empty: filled.length === 0 };
+}
+
+type FocusTarget = { id: string; part: 'handle' | 'name' | 'code' } | 'add';
+
+function ModulesStep() {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const reduced = usePrefersReducedMotion();
+  const hintId = useId();
+  const [rows, setRows] = useState<Row[]>(initialRows);
+  const [tried, setTried] = useState(false);
+  const [dragId, setDragId] = useState<string | null>(null);
+  const [announce, setAnnounce] = useState('');
+
+  const listRef = useRef<HTMLOListElement>(null);
+  const addRef = useRef<HTMLButtonElement>(null);
+  const rowEls = useRef(new Map<string, HTMLLIElement>());
+  const partEls = useRef(new Map<string, HTMLElement>());
+  const drag = useRef<{ id: string; pointerId: number } | null>(null);
+  const tops = useRef(new Map<string, number>());
+  const lastOrder = useRef('');
+  /** Element to focus after the next render (new row, moved row, removed row). */
+  const pendingFocus = useRef<FocusTarget | null>(null);
+
+  const check = useMemo(() => checkRows(rows), [rows]);
+  const order = rows.map((r) => r.id).join('|');
+
+  const partRef = (id: string, part: string) => (el: HTMLElement | null) => {
+    if (el) partEls.current.set(`${id}:${part}`, el);
+    else partEls.current.delete(`${id}:${part}`);
+  };
+
+  // Rows glide to their new place after a reorder (FLIP on layout offsets, so running animations don't skew it).
+  useLayoutEffect(() => {
+    const animate = lastOrder.current !== '' && lastOrder.current !== order && !reduced;
+    lastOrder.current = order;
+    const next = new Map<string, number>();
+    rowEls.current.forEach((el, id) => {
+      const top = el.offsetTop;
+      next.set(id, top);
+      const prev = tops.current.get(id);
+      if (animate && prev !== undefined && prev !== top) {
+        el.animate([{ transform: `translateY(${prev - top}px)` }, { transform: 'translateY(0)' }], {
+          duration: 200,
+          easing: 'cubic-bezier(0, 0, 0.58, 1)',
+        });
+      }
+    });
+    tops.current = next;
+  });
+
+  const focusTarget = (t: FocusTarget) => {
+    if (t === 'add') addRef.current?.focus();
+    else partEls.current.get(`${t.id}:${t.part}`)?.focus();
+  };
+
+  useEffect(() => {
+    const t = pendingFocus.current;
+    if (!t) return;
+    pendingFocus.current = null;
+    focusTarget(t);
+  });
+
+  const update = (id: string, patch: Partial<Row>) => setRows((prev) => prev.map((r) => (r.id === id ? { ...r, ...patch } : r)));
+
+  const moveTo = (id: string, to: number) =>
+    setRows((prev) => {
+      const from = prev.findIndex((r) => r.id === id);
+      if (from < 0 || from === to || to < 0 || to >= prev.length) return prev;
+      const next = prev.slice();
+      const [row] = next.splice(from, 1);
+      next.splice(to, 0, row);
+      return next;
+    });
+
+  const rowLabel = (r: Row, i: number) => r.name.trim() || `module ${i + 1}`;
+
+  const add = () => {
+    const row: Row = { id: uid('m'), name: '', code: '', color: nextModuleColor(rows.map((r) => r.color)) };
+    pendingFocus.current = { id: row.id, part: 'name' };
+    setRows((prev) => [...prev, row]);
+  };
+
+  const remove = (i: number) => {
+    if (rows.length <= 1) return;
+    const r = rows[i];
+    const next = rows.filter((_, j) => j !== i);
+    const target = next[i] ?? next[i - 1];
+    pendingFocus.current = target ? { id: target.id, part: 'name' } : 'add';
+    setRows(next);
+    setAnnounce(`${r.name.trim() || 'Module'} removed.`);
+  };
+
+  // Keyboard reorder on the handle
+  const onHandleKey = (e: KeyboardEvent<HTMLButtonElement>, i: number) => {
+    const to = e.key === 'ArrowUp' ? i - 1 : e.key === 'ArrowDown' ? i + 1 : e.key === 'Home' ? 0 : e.key === 'End' ? rows.length - 1 : null;
+    if (to === null) return;
+    e.preventDefault();
+    if (to < 0 || to >= rows.length || to === i) return;
+    const r = rows[i];
+    pendingFocus.current = { id: r.id, part: 'handle' };
+    moveTo(r.id, to);
+    setAnnounce(`${rowLabel(r, i)} moved to position ${to + 1} of ${rows.length}.`);
+  };
+
+  // Pointer reorder: the row follows the pointer slot by slot
+  const startDrag = (e: PointerEvent<HTMLButtonElement>, id: string) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    e.currentTarget.focus();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    drag.current = { id, pointerId: e.pointerId };
+    setDragId(id);
+  };
+  const moveDrag = (e: PointerEvent<HTMLButtonElement>) => {
+    const d = drag.current;
+    const list = listRef.current;
+    if (!d || d.pointerId !== e.pointerId || !list) return;
+    const y = e.clientY - list.getBoundingClientRect().top;
+    let to = 0;
+    rowEls.current.forEach((el, id) => {
+      if (id !== d.id && y > el.offsetTop + el.offsetHeight / 2) to++;
+    });
+    moveTo(d.id, to);
+  };
+  const endDrag = (e: PointerEvent<HTMLButtonElement>) => {
+    const d = drag.current;
+    if (!d || d.pointerId !== e.pointerId) return;
+    drag.current = null;
+    setDragId(null);
+    const i = rows.findIndex((r) => r.id === d.id);
+    if (i >= 0) setAnnounce(`${rowLabel(rows[i], i)} is at position ${i + 1} of ${rows.length}.`);
+  };
+
+  // "Back" returns to the step 1 entry when we came from it, so it doesn't stack history entries
+  // (each would be one more dead browser Back press after Finish, as /setup then redirects).
+  const back = () => {
+    draft = { base: getState().modules, rows };
+    if ((location.state as { fromStep1?: boolean } | null)?.fromStep1) navigate(-1);
+    else navigate('/setup', { replace: true });
+  };
+
+  const finish = () => {
+    setTried(true);
+    if (check.empty) {
+      focusTarget(rows[0] ? { id: rows[0].id, part: 'name' } : 'add');
+      return;
+    }
+    const bad = rows.find((r) => check.errors[r.id]);
+    if (bad) {
+      focusTarget({ id: bad.id, part: check.errors[bad.id].name ? 'name' : 'code' });
+      return;
+    }
+    draft = null;
+    actions.completeSetup({}, check.modules);
+    navigate('/dashboard', { replace: true });
+  };
+
+  return (
+    <>
+      <main className="setup__main">
+        <section className="setup__card" aria-labelledby="setup-title">
+          <Progress step={2} />
+          <Heading step={2} title="Which modules are you taking?" sub="Codes help us recognise files, like ITPRB_W08_slides.pdf" />
+
+          <div className="setup__cols" aria-hidden="true">
+            <span className="setup__col-name">Module name</span>
+            <span>Code (optional)</span>
+          </div>
+
+          <ol className="setup__rows" ref={listRef}>
+            {rows.map((r, i) => {
+              const err = check.errors[r.id];
+              const nameErr = tried ? err?.name : undefined;
+              const codeErr = err?.code;
+              const msgId = `${r.id}-msg`;
+              const label = rowLabel(r, i);
+              return (
+                <li
+                  key={r.id}
+                  ref={(el) => {
+                    if (el) rowEls.current.set(r.id, el);
+                    else rowEls.current.delete(r.id);
+                  }}
+                  className={`setup__row${dragId === r.id ? ' setup__row--dragging' : ''}`}
+                >
+                  <div className="setup__row-main">
+                    <button
+                      ref={partRef(r.id, 'handle')}
+                      type="button"
+                      className="setup__handle"
+                      aria-label={`Move ${label}, position ${i + 1} of ${rows.length}`}
+                      aria-describedby={hintId}
+                      onPointerDown={(e) => startDrag(e, r.id)}
+                      onPointerMove={moveDrag}
+                      onPointerUp={endDrag}
+                      onPointerCancel={endDrag}
+                      onKeyDown={(e) => onHandleKey(e, i)}
+                    >
+                      <img src={dragHandle} alt="" width={18} height={18} draggable={false} />
+                    </button>
+                    <Input
+                      ref={partRef(r.id, 'name')}
+                      className="setup__input"
+                      value={r.name}
+                      onChange={(e) => update(r.id, { name: e.target.value })}
+                      aria-label={`Module ${i + 1} name`}
+                      invalid={!!nameErr}
+                      aria-describedby={nameErr ? msgId : undefined}
+                      placeholder="Module name"
+                      autoComplete="off"
+                    />
+                    <Input
+                      ref={partRef(r.id, 'code')}
+                      className="setup__input setup__code"
+                      value={r.code}
+                      onChange={(e) => update(r.id, { code: cleanCode(e.target.value) })}
+                      aria-label={`Module ${i + 1} code (optional)`}
+                      invalid={!!codeErr}
+                      aria-describedby={codeErr ? msgId : undefined}
+                      placeholder={check.suggested[r.id] ?? ''}
+                      autoComplete="off"
+                      spellCheck={false}
+                    />
+                    <button
+                      type="button"
+                      className="setup__swatch"
+                      style={{ '--swatch': r.color } as CSSProperties}
+                      aria-label={`Colour of ${label}. Change colour`}
+                      title="Change colour"
+                      onClick={() => update(r.id, { color: cycleColor(r.color) })}
+                    />
+                    {rows.length > 1 && (
+                      <button type="button" className="setup__remove" aria-label={`Remove ${label}`} title="Remove" onClick={() => remove(i)}>
+                        <Icon name="close" size={14} />
+                      </button>
+                    )}
+                  </div>
+                  {(nameErr || codeErr) && (
+                    <p className="setup__row-error" id={msgId}>
+                      {[nameErr, codeErr].filter(Boolean).join(' ')}
+                    </p>
+                  )}
+                </li>
+              );
+            })}
+          </ol>
+          <p id={hintId} className="visually-hidden">
+            Drag the handle, or press the up and down arrow keys, to change the order.
+          </p>
+          <p className="visually-hidden" aria-live="polite">
+            {announce}
+          </p>
+
+          <button ref={addRef} type="button" className="setup__add" onClick={add}>
+            <Icon name="plus" />
+            Add module
+          </button>
+
+          {tried && check.empty && (
+            <p className="setup__form-error" role="alert">
+              Add at least one module to finish setup.
+            </p>
+          )}
+
+          <div className="setup__actions">
+            <Button onClick={back}>Back</Button>
+            <Button variant="primary" onClick={finish}>
+              Finish setup
+            </Button>
+          </div>
+        </section>
+      </main>
+      <SetupMascot mood="happy">{'Last step. Add your modules\nand I\'ll handle the rest.'}</SetupMascot>
+    </>
+  );
+}
