@@ -5,8 +5,6 @@
 import type { AppState, Doc, FileKind, Module, Note, Settings } from './types';
 import { DEFAULT_SETTINGS, emptyState, getState, setState } from './store';
 import { clearAll, putTexts } from '../lib/fileStore';
-import { clearNoteDrafts } from '../screens/doc/drafts';
-import { APP_NAME } from '../config';
 
 export const DEMO_TODAY = '2026-11-10';
 
@@ -25,7 +23,7 @@ export const DEMO_SETTINGS: Settings = {
   semesterStart: '2026-09-14',
   semesterWeeks: 14,
   userName: 'Lena Meier',
-  libraryLabel: `Documents / ${APP_NAME} Library`,
+  // No library folder is connected in a demo (loadScenario clears it), so files are kept in this browser.
   demoToday: DEMO_TODAY,
 };
 
@@ -227,9 +225,11 @@ function unsortedDemoDocs(): Doc[] {
 
 export type Scenario = 'fresh' | 'returning' | 'empty';
 
-/** Replace everything with a demo scenario. Display preferences belong to the browser and are kept. */
+/**
+ * Replace everything with a demo scenario. Display preferences belong to the browser and are kept.
+ * The new library id tells every open tab to forget its session (see onLibraryChange in store.ts).
+ */
 export async function loadScenario(name: Scenario) {
-  clearNoteDrafts();
   try {
     await clearAll();
   } catch {

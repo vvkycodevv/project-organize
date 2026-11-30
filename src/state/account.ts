@@ -9,10 +9,11 @@
  */
 import { loadScenario } from './demo';
 import { clearSetupDraft } from './setupDraft';
-import { setSession, setState, uid } from './store';
+import { onLibraryChange, setSession, setState, uid } from './store';
 import { resetSorting } from './sorting';
 import type { Account } from './types';
-import { setUi } from './ui';
+import { clearOwlOverride, hideToast, setUi } from './ui';
+import { clearNoteDrafts } from '../screens/doc/drafts';
 
 /** Name particles that stay lower case inside a name ("Anna von der Mühle"). */
 const PARTICLES = new Set(['von', 'van', 'vom', 'zu', 'zum', 'zur', 'de', 'der', 'den', 'del', 'della', 'di', 'da', 'das', 'dos', 'du', 'la', 'le', 'ten', 'ter']);
@@ -64,6 +65,22 @@ export function newAccount(name: string, email: string): Account {
   return { name, email, id: uid('acct') };
 }
 
+/**
+ * Forget what this tab kept for the previous library or student: the Drop page list and sorting still running,
+ * the toast, the filter, the owl's reaction, the drop overlay, unsaved notes and the setup draft.
+ * Runs in every open tab when a library is replaced or its student signs out, in this tab or another one.
+ */
+export function resetSession() {
+  resetSorting();
+  hideToast();
+  clearOwlOverride();
+  setUi({ moduleFilter: 'all', overlay: 'none', overlayKinds: [] });
+  clearNoteDrafts();
+  clearSetupDraft();
+}
+
+onLibraryChange(resetSession);
+
 /** New empty library with blank onboarding (nothing written in). Keeps display preferences (loadScenario does). */
 async function startFresh(name: string, email: string) {
   clearSetupDraft();
@@ -75,8 +92,7 @@ async function startFresh(name: string, email: string) {
     settings: { ...s.settings, userName: name, demoToday: undefined },
   }));
   markSession();
-  resetSorting();
-  setUi({ moduleFilter: 'all', toast: null, owlOverride: null, overlay: 'none' });
+  resetSession();
 }
 
 export function signIn(email: string) {
@@ -88,9 +104,7 @@ export function signUp(name: string, email: string) {
 }
 
 export function signOut() {
-  clearSetupDraft();
   setSession(false);
   setState((s) => ({ ...s, account: undefined }));
-  resetSorting();
-  setUi({ moduleFilter: 'all', toast: null, owlOverride: null, overlay: 'none' });
+  resetSession();
 }

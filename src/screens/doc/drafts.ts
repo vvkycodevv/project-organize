@@ -3,7 +3,13 @@
  * They live in sessionStorage (this tab, survives a reload), so closing the notes panel, opening
  * another document or "Edit details" never throws typed text away. A memory copy covers browsers
  * that block storage.
+ *
+ * A draft belongs to the library it was typed in. A new library (sign-in, demo link) reuses document ids,
+ * so a draft kept for another library is never shown: it is thrown away when read, even when the
+ * library was replaced in another tab while this one was closed or reloading.
  */
+import { getState } from '../../state/store';
+
 export type NoteDraft = {
   text: string;
   quote: string | null;
@@ -17,15 +23,31 @@ export const EMPTY_DRAFT: NoteDraft = { text: '', quote: null, quotePage: null, 
 
 const PREFIX = 'nameless:note-draft:';
 const KEY = (docId: string) => `${PREFIX}${docId}`;
-const memory = new Map<string, NoteDraft>();
+/** The memory copy, with the library it was typed in (sessionStorage keeps it as a `library` field). */
+const memory = new Map<string, { library: string; draft: NoteDraft }>();
 
 const isEmpty = (d: NoteDraft) => !d.text.trim() && !d.quote?.trim() && !d.editing;
 
+/** Throw away a document's draft (emptied, or kept for another library). */
+function forget(docId: string) {
+  memory.delete(docId);
+  try {
+    sessionStorage.removeItem(KEY(docId));
+  } catch {
+    // nothing stored
+  }
+}
+
 export function readDraft(docId: string): NoteDraft {
+  const library = getState().libraryId;
   try {
     const raw = sessionStorage.getItem(KEY(docId));
     if (raw) {
-      const d = JSON.parse(raw) as Partial<NoteDraft>;
+      const d = JSON.parse(raw) as Partial<NoteDraft> & { library?: unknown };
+      if (d.library !== library) {
+        forget(docId);
+        return EMPTY_DRAFT;
+      }
       return {
         text: typeof d.text === 'string' ? d.text : '',
         quote: typeof d.quote === 'string' ? d.quote : null,
@@ -37,15 +59,18 @@ export function readDraft(docId: string): NoteDraft {
   } catch {
     // storage blocked or a broken entry: fall back to this page's memory
   }
-  return memory.get(docId) ?? EMPTY_DRAFT;
+  const kept = memory.get(docId);
+  if (kept?.library === library) return kept.draft;
+  if (kept) forget(docId);
+  return EMPTY_DRAFT;
 }
 
 export function writeDraft(docId: string, d: NoteDraft) {
-  if (isEmpty(d)) memory.delete(docId);
-  else memory.set(docId, d);
+  if (isEmpty(d)) return forget(docId);
+  const library = getState().libraryId;
+  memory.set(docId, { library, draft: d });
   try {
-    if (isEmpty(d)) sessionStorage.removeItem(KEY(docId));
-    else sessionStorage.setItem(KEY(docId), JSON.stringify(d));
+    sessionStorage.setItem(KEY(docId), JSON.stringify({ ...d, library }));
   } catch {
     // kept in memory
   }
@@ -56,7 +81,7 @@ export function hasDraft(docId: string): boolean {
   return !isEmpty(readDraft(docId));
 }
 
-/** Forget every draft: a new library (sign-in, demo link) reuses document ids, so old text must not show up there. */
+/** Forget every draft (a new library or a sign-out, see resetSession in state/account.ts). */
 export function clearNoteDrafts() {
   memory.clear();
   try {

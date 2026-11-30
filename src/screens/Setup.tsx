@@ -7,12 +7,21 @@ import { Owl, type OwlMood } from '../components/Owl/Owl';
 import { SpeechBubble } from '../components/SpeechBubble';
 import { dateError, fmtDate, parseDisplayDate, parseWeeks, SEMESTER_YEARS } from '../lib/dates';
 import { usePrefersReducedMotion } from '../lib/usePrefersReducedMotion';
-import { useRouteFocus, useScreenTitle } from '../lib/useScreenFocus';
+import { ROUTE_FOCUS, useRouteFocus, useScreenTitle } from '../lib/useScreenFocus';
 import { cleanCode, cycleColor, nextModuleColor, suggestCode } from '../lib/modules';
 import { actions, getState, uid, useStore } from '../state/store';
 import { signOut } from '../state/account';
-import { clearSetupDraft, readSetupDraft, saveSetupDraft, setupDraftOwner, type DraftRow } from '../state/setupDraft';
-import type { Module } from '../state/types';
+import {
+  clearSetupDraft,
+  readSemesterDraft,
+  readSetupDraft,
+  saveSemesterDraft,
+  saveSetupDraft,
+  setupDraftOwner,
+  type DraftRow,
+  type SemesterDraft,
+} from '../state/setupDraft';
+import type { Module, Settings } from '../state/types';
 import dragHandle from '../assets/icons/setup-drag-handle.svg';
 import './Setup.css';
 import { Icon } from '../components/Icon';
@@ -135,9 +144,30 @@ function semesterError(key: SemesterKey, value: string): string | undefined {
   return dateError(v, SEMESTER_YEARS) ?? undefined;
 }
 
+function semesterErrors(values: SemesterDraft): Partial<Record<SemesterKey, string>> {
+  const errors: Partial<Record<SemesterKey, string>> = {};
+  for (const f of SEMESTER_FIELDS) errors[f.key] = semesterError(f.key, values[f.key]);
+  return errors;
+}
+
+/** Step 1 as typed, for the settings (only when semesterErrors finds nothing). */
+function semesterSettings(values: SemesterDraft): Partial<Settings> {
+  return {
+    university: values.university.trim(),
+    semesterName: values.semesterName.trim(),
+    semesterStart: parseDisplayDate(values.start)!,
+    semesterWeeks: parseWeeks(values.weeks)!,
+  };
+}
+
 function SemesterStep() {
   const navigate = useNavigate();
-  const [values, setValues] = useState<Record<SemesterKey, string>>(() => {
+  // The library these values are typed for, fixed when the step opens (see saveSetupDraft).
+  const [draftOwner] = useState(setupDraftOwner);
+  // Typed earlier in this tab and not saved yet (browser Back, then Forward; a reload).
+  const [typed] = useState(readSemesterDraft);
+  const [values, setValues] = useState<SemesterDraft>(() => {
+    if (typed) return typed.values;
     const s = getState().settings;
     // Blank for a new library; Back from step 2 shows what was entered.
     return {
@@ -147,11 +177,16 @@ function SemesterStep() {
       weeks: s.semesterStart ? String(s.semesterWeeks) : '',
     };
   });
-  const [errors, setErrors] = useState<Partial<Record<SemesterKey, string>>>({});
+  // Finish setup sent the student back here because something typed cannot be used: show what to fix.
+  const [errors, setErrors] = useState<Partial<Record<SemesterKey, string>>>(() => (typed?.recheck ? semesterErrors(values) : {}));
+  const [focusFirst] = useState(() => SEMESTER_FIELDS.find((f) => errors[f.key])?.key);
   const inputs = useRef<Partial<Record<SemesterKey, HTMLInputElement | null>>>({});
 
   const change = (key: SemesterKey, value: string) => {
-    setValues((v) => ({ ...v, [key]: value }));
+    const next = { ...values, [key]: value };
+    setValues(next);
+    // Kept until Continue, so going Back and Forward in the browser or reloading keeps the change.
+    saveSemesterDraft(next, draftOwner);
     if (errors[key]) setErrors((e) => ({ ...e, [key]: semesterError(key, value) }));
   };
 
@@ -162,20 +197,15 @@ function SemesterStep() {
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    const next: Partial<Record<SemesterKey, string>> = {};
-    for (const f of SEMESTER_FIELDS) next[f.key] = semesterError(f.key, values[f.key]);
+    const next = semesterErrors(values);
     setErrors(next);
     const first = SEMESTER_FIELDS.find((f) => next[f.key]);
     if (first) {
       inputs.current[first.key]?.focus();
       return;
     }
-    actions.updateSettings({
-      university: values.university.trim(),
-      semesterName: values.semesterName.trim(),
-      semesterStart: parseDisplayDate(values.start)!,
-      semesterWeeks: parseWeeks(values.weeks)!,
-    });
+    actions.updateSettings(semesterSettings(values));
+    saveSemesterDraft(null, draftOwner);
     // Step 2 gets its own history entry, so browser Back returns here. Finish steps back over it again (see ModulesStep).
     navigate('/setup/modules', { state: { step1: PAGE_LOAD } satisfies Step2State });
   };
@@ -204,6 +234,7 @@ function SemesterStep() {
                   placeholder={f.placeholder}
                   autoComplete={f.autoComplete}
                   inputMode={f.numeric ? 'numeric' : undefined}
+                  {...(f.key === focusFirst ? ROUTE_FOCUS : {})}
                 />
               )}
             </Field>
@@ -482,6 +513,15 @@ function ModulesStep() {
       focusTarget({ id: bad.id, part: check.errors[bad.id].name ? 'name' : 'code' });
       return;
     }
+    // Step 1 changed after Continue (browser Back, then Forward): finishing takes it as typed,
+    // and goes back to it first when something there cannot be used.
+    const typed = readSemesterDraft()?.values;
+    if (typed && Object.values(semesterErrors(typed)).some(Boolean)) {
+      saveSemesterDraft(typed, draftOwner, true);
+      back();
+      return;
+    }
+    const semester = typed ? semesterSettings(typed) : {};
     finishing.current = true;
     clearSetupDraft();
     const modules = check.modules;
@@ -489,7 +529,7 @@ function ModulesStep() {
     const complete = () => {
       window.removeEventListener('popstate', complete);
       window.clearTimeout(timer);
-      actions.completeSetup({}, modules);
+      actions.completeSetup(semester, modules);
       navigate('/dashboard', { replace: true, flushSync: true });
     };
     if (step1 === PAGE_LOAD) {
