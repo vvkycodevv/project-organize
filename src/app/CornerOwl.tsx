@@ -20,15 +20,20 @@ export function CornerOwl() {
   const wrap = useRef<HTMLDivElement>(null);
   const ring = useRef<HTMLButtonElement>(null);
   const [over, setOver] = useState(false);
+  // Dragging across the owl enters and leaves its drawing's parts; the ring stays lit until the drag leaves the owl itself.
+  const dragDepth = useRef(0);
   const cfg = ui.owlOverride ?? ui.owl;
   const covering = useCoversContent(speechBubbles && !!cfg.message, cornerOwl && !ui.owl.hidden && ui.overlay === 'none');
   const away = ui.overlay !== 'none';
+  // An inert owl gets no drag events: a drag that was over it when it went away must not leave it lit.
+  if (away && over) setOver(false);
 
   // While the owl is away (in the centre, eating) the corner one is inert. If it had focus (its file
   // picker was used), focus waits on the page and comes back to the owl when the meal is over.
   const refocus = useRef(false);
   useLayoutEffect(() => {
     if (away) {
+      dragDepth.current = 0;
       if (wrap.current?.contains(document.activeElement)) {
         refocus.current = true;
         document.getElementById('main')?.focus({ preventScroll: true });
@@ -56,9 +61,20 @@ export function CornerOwl() {
         className={`corner-owl__ring${over ? ' corner-owl__ring--over' : ''}`}
         aria-label="Add documents: drop files on the owl or click to choose files"
         onClick={() => input.current?.click()}
-        onDragEnter={(e) => hasFiles(e.dataTransfer) && setOver(true)}
-        onDragLeave={() => setOver(false)}
-        onDrop={() => setOver(false)}
+        onDragEnter={(e) => {
+          if (!hasFiles(e.dataTransfer)) return;
+          dragDepth.current += 1;
+          setOver(true);
+        }}
+        onDragLeave={(e) => {
+          if (!hasFiles(e.dataTransfer)) return;
+          dragDepth.current = Math.max(0, dragDepth.current - 1);
+          if (!dragDepth.current) setOver(false);
+        }}
+        onDrop={() => {
+          dragDepth.current = 0;
+          setOver(false);
+        }}
       >
         <Owl mood={cfg.mood} size={100} />
       </button>
@@ -116,6 +132,11 @@ function useCoversContent(withBubble: boolean, enabled: boolean): boolean {
     let frame = 0;
     const measure = () => {
       frame = 0;
+      // While the Dashboard / Timeline slide runs, the panel being left is already inert (skipped by
+      // hit testing) and the new one is still off-screen, so nothing would count as content. Keep the
+      // current state; transitionend measures again once the slide is over.
+      const track = document.querySelector('.views__track');
+      if (track && typeof track.getAnimations === 'function' && track.getAnimations().some((a) => a.playState === 'running')) return;
       const vw = window.innerWidth;
       const vh = window.innerHeight;
       const right = vw - EDGE;

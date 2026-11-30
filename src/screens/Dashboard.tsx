@@ -1,4 +1,4 @@
-import { useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
+import { useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import { flushSync } from 'react-dom';
 import { Link } from 'react-router';
 import { Button, ButtonLink } from '../components/Button';
@@ -22,13 +22,30 @@ export function Dashboard({ active, onPickFiles }: { active: boolean; onPickFile
   const state = useAppState();
   const today = useToday();
   const modules = activeModules(state);
-  const docs = filedDocs(state);
+  const allFiled = filedDocs(state);
+  // Archived modules are hidden from the dashboard (as the module page says), so their documents are too.
+  const activeCodes = new Set(modules.map((m) => m.code));
+  const docs = allFiled.filter((d) => activeCodes.has(d.module!));
   const unsorted = unsortedDocs(state);
   const toFolder = state.settings.unplaceable === 'folder';
   const { semesterStart, semesterWeeks, semesterName } = state.settings;
   const period = [semesterName || 'This semester', semesterStatus(today, semesterStart, semesterWeeks)].filter(Boolean).join(' · ');
+  const allArchived = state.modules.length > 0 && modules.length === 0;
 
-  const isEmpty = docs.length === 0 && unsorted.length === 0;
+  // First run: nothing in the library at all. Documents in archived modules still count, so archiving
+  // every module never turns the dashboard back into the "drop your first files" screen.
+  const isEmpty = allFiled.length === 0 && unsorted.length === 0;
+
+  // "Browse files" goes away with the empty state once the chosen files are filed. Focus then moves to
+  // the "Drop documents" button that takes its place instead of falling back to the top of the page.
+  const dropRef = useRef<HTMLButtonElement>(null);
+  const pickedFromEmpty = useRef(false);
+  useLayoutEffect(() => {
+    if (isEmpty || !pickedFromEmpty.current) return;
+    pickedFromEmpty.current = false;
+    const el = document.activeElement;
+    if (!el || el === document.body) dropRef.current?.focus({ preventScroll: true });
+  }, [isEmpty]);
 
   if (isEmpty) {
     return (
@@ -39,23 +56,34 @@ export function Dashboard({ active, onPickFiles }: { active: boolean; onPickFile
             <p className="page-header__sub">{period} · No documents yet</p>
           </div>
         </header>
-        <DropZone grow heading="Drop your first files here" onFiles={(f) => void eatFiles(f)} />
+        <DropZone
+          grow
+          heading="Drop your first files here"
+          onFiles={(f) => {
+            pickedFromEmpty.current = !!document.activeElement?.closest('.dash--empty');
+            void eatFiles(f);
+          }}
+        />
         <section className="dash__your-modules" aria-labelledby="dash-your-modules">
           <h2 id="dash-your-modules" className="section-title">
             Your modules
           </h2>
-          <div className="dash__chips">
-            {modules.map((m) => (
-              <Link key={m.code} to={`/modules/${m.code}`} className="dash__chip-link" tabIndex={active ? 0 : -1}>
-                <ModuleChip code={m.code} label="0 docs" color={m.color} />
-              </Link>
-            ))}
-            {!modules.length && (
-              <Link className="text-link" to="/settings">
-                Add your modules in Settings
-              </Link>
-            )}
-          </div>
+          {allArchived ? (
+            <ArchivedNote />
+          ) : (
+            <div className="dash__chips">
+              {modules.map((m) => (
+                <Link key={m.code} to={`/modules/${m.code}`} className="dash__chip-link" tabIndex={active ? 0 : -1}>
+                  <ModuleChip code={m.code} label="0 docs" color={m.color} />
+                </Link>
+              ))}
+              {!modules.length && (
+                <Link className="text-link" to="/settings">
+                  Add your modules in Settings
+                </Link>
+              )}
+            </div>
+          )}
         </section>
       </div>
     );
@@ -71,7 +99,7 @@ export function Dashboard({ active, onPickFiles }: { active: boolean; onPickFile
           <h1 className="page-header__title">Dashboard</h1>
           <p className="page-header__sub">{period}</p>
         </div>
-        <Button variant="primary" onClick={onPickFiles}>
+        <Button variant="primary" onClick={onPickFiles} ref={dropRef}>
           <Icon name="plus" />
           Drop documents
         </Button>
@@ -92,6 +120,7 @@ export function Dashboard({ active, onPickFiles }: { active: boolean; onPickFile
         <h2 id="dash-modules" className="section-title">
           Modules
         </h2>
+        {allArchived && <ArchivedNote />}
         <div className="dash__module-cards">
           {modules.map((m) => {
             const mine = docs.filter((d) => d.module === m.code);
@@ -129,9 +158,22 @@ export function Dashboard({ active, onPickFiles }: { active: boolean; onPickFile
               <DocumentCard key={d.id} doc={d} to="/review" meta={unsortedMeta(d, toFolder)} />
             ),
           )}
+          {!recent.length && <p className="dash__recent-none">Documents in archived modules are not listed here</p>}
         </section>
         <ThisWeek key={today} today={today} />
       </div>
+    </div>
+  );
+}
+
+/** Takes the place of the module cards when every module is archived. */
+function ArchivedNote() {
+  return (
+    <div className="dash__archived">
+      <p className="dash__archived-text">All your modules are archived</p>
+      <Link className="text-link" to="/settings">
+        Open Settings
+      </Link>
     </div>
   );
 }
@@ -141,7 +183,9 @@ function ThisWeek({ today }: { today: string }) {
   const { semesterStart, semesterWeeks } = state.settings;
   const toFolder = state.settings.unplaceable === 'folder';
   // Every file dropped that day, filed or still waiting for a module (those link to Sort Review).
-  const docs = state.docs;
+  // Files in archived modules are left out, as on the rest of the dashboard and on the timeline.
+  const archived = new Set(state.modules.filter((m) => m.archived).map((m) => m.code));
+  const docs = state.docs.filter((d) => !d.module || !archived.has(d.module));
   const week = semesterStart ? semesterWeek(today, semesterStart) : 0;
   const inSemester = week >= 1 && week <= semesterWeeks;
   // Always the Mon to Sun week containing today, so the tiles match their weekday labels.

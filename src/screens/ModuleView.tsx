@@ -58,8 +58,20 @@ export function ModuleView() {
   const [busy, setBusy] = useState(false);
   const [renaming, setRenaming] = useState(false);
   const [name, setName] = useState('');
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  const docsRef = useRef<HTMLDivElement>(null);
 
   useCornerOwl(busy ? 'eating' : 'idle', busy ? 'Sorting…' : empty ? `Drop ${code} files on me` : 'Drop files on me');
+
+  // The drop zone goes away once the first files land here. If focus was in it ("Browse files"),
+  // it moves to the first document instead of falling back to the top of the page.
+  const pickedFromEmpty = useRef(false);
+  useLayoutEffect(() => {
+    if (empty || !pickedFromEmpty.current) return;
+    pickedFromEmpty.current = false;
+    const el = document.activeElement;
+    if (!el || el === document.body) (docsRef.current?.querySelector<HTMLElement>('a.doc-card') ?? titleRef.current)?.focus({ preventScroll: true });
+  }, [empty]);
 
   /** Files dropped on the empty module go straight into it. */
   const dropHere = useCallback(
@@ -115,7 +127,9 @@ export function ModuleView() {
       <header className="page-header module-view__header">
         <span className="module-view__dot" style={{ '--c': module.color } as CSSProperties} aria-hidden="true" />
         <div className="page-header__titles">
-          <h1 className="page-header__title">{module.code}</h1>
+          <h1 className="page-header__title" ref={titleRef} tabIndex={-1}>
+            {module.code}
+          </h1>
           <p className="page-header__sub">
             {module.name} · {plural(docs.length, 'document')}
           </p>
@@ -139,7 +153,15 @@ export function ModuleView() {
       {module.archived && (
         <div className="module-view__archived" role="status">
           <span>{module.code} is archived: it is hidden from the dashboard, the timeline and the filters. Its documents stay here.</span>
-          <Button size="sm" onClick={() => actions.archiveModule(module.code, false)}>
+          <Button
+            size="sm"
+            onClick={() => {
+              flushSync(() => actions.archiveModule(module.code, false));
+              // The banner goes away with its button: keep focus on the page, on its title.
+              titleRef.current?.focus();
+              showToast({ text: `${module.code} unarchived` });
+            }}
+          >
             Unarchive
           </Button>
         </div>
@@ -151,11 +173,14 @@ export function ModuleView() {
           className="module-view__drop"
           heading={`No ${module.code} files yet`}
           sub={`Drop PDF, MD, DOCX or PPTX files here and they go straight into ${module.code}`}
-          onFiles={(files) => void dropHere(files)}
+          onFiles={(files) => {
+            pickedFromEmpty.current = !!document.activeElement?.closest('.module-view__drop');
+            void dropHere(files);
+          }}
         />
       ) : (
         <div className="module-view__split">
-          <div className="module-view__docs">
+          <div className="module-view__docs" ref={docsRef}>
             {shownGroups.map((g) => (
               <section key={g.date} className="module-view__group" aria-label={fmtDate(g.date)}>
                 <h2 className="module-view__date">{fmtDate(g.date)}</h2>
@@ -170,11 +195,19 @@ export function ModuleView() {
             ))}
             {q && !filtered.length && (
               <p className="module-view__none">
-                No {module.code} documents match "{query.trim()}".
+                No {module.code} documents match "{query.trim()}"
               </p>
             )}
             {hidden > 0 && (
-              <Button variant="secondary" onClick={() => setShowAll(true)}>
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  const shown = filtered.length - hidden;
+                  flushSync(() => setShowAll(true));
+                  // The button goes away with the click: keep focus on the first document it revealed.
+                  docsRef.current?.querySelectorAll<HTMLElement>('a.doc-card')[shown]?.focus();
+                }}
+              >
                 Show {plural(hidden, 'older document')}
               </Button>
             )}

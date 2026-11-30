@@ -47,15 +47,17 @@
 }
 .page-header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 12px;
   min-width: 0;
 }
+/* The header's buttons move under the title when both do not fit on one row, so they never cover it. */
 .page-header__titles {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  flex: 1;
+  flex: 1 1 200px;
   min-width: 0;
 }
 .page-header__title {
@@ -65,6 +67,8 @@
   font-size: 28px;
   line-height: 35px;
   color: var(--color-text);
+  /* A long one-word title (a 10-letter module code on a phone) wraps instead of being cut */
+  overflow-wrap: anywhere;
 }
 .page-header__sub {
   font-size: 14px;
