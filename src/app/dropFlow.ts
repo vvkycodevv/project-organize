@@ -23,11 +23,18 @@ export function getPageDropHandler() {
   return pageHandler;
 }
 
-/** Why files were skipped: none could be stored for lack of room, none could be stored at all, or some could not be read. */
-function skipCause(errors: SortJob[]): 'room' | 'store' | 'read' {
-  if (errors.length && errors.every((j) => j.storage === 'full')) return 'room';
-  return errors.length && errors.every((j) => j.storage) ? 'store' : 'read';
+/**
+ * Skipped files by cause: read fine but not stored (`noRoom` when the browser was full for every one of
+ * them), and not read at all (unreadable, empty or not supported).
+ */
+function skips(errors: SortJob[]) {
+  const notStored = errors.filter((j) => j.storage);
+  const unread = errors.filter((j) => !j.storage);
+  return { notStored, unread, noRoom: notStored.length > 0 && notStored.every((j) => j.storage === 'full') };
 }
+
+/** One file by its name, more by their count. */
+const named = (jobs: SortJob[]) => (jobs.length === 1 ? jobs[0].fileName : plural(jobs.length, 'file'));
 
 /**
  * The semester week holding most of the files just filed (ties go to the latest), so "View" opens the
@@ -63,12 +70,10 @@ export function summarise(r: BatchResult): Required<Pick<Toast, 'text' | 'action
   if (r.review.length) {
     parts.push(toFolder ? `${r.review.length} went to Unsorted` : `${r.review.length} ${r.review.length === 1 ? 'needs' : 'need'} a module`);
   }
-  if (r.errors.length) {
-    const what = r.errors.length === 1 ? r.errors[0].fileName : plural(r.errors.length, 'file');
-    const cause = skipCause(r.errors);
-    // Files the browser had no room for were read fine: say so, instead of blaming the files.
-    parts.push(cause === 'room' ? `${what} not stored · browser storage is full` : cause === 'store' ? `${what} not stored` : `${what} skipped`);
-  }
+  // Files the browser could not keep were read fine: say so, instead of blaming the files.
+  const { notStored, unread, noRoom } = skips(r.errors);
+  if (notStored.length) parts.push(`${named(notStored)} not stored${noRoom ? ' · browser storage is full' : ''}`);
+  if (unread.length) parts.push(`${named(unread)} skipped`);
   const back = r.restored ?? [];
   if (back.length) parts.push(back.length === 1 ? `${back[0].fileName} brought back` : `${plural(back.length, 'file')} brought back`);
   const dupes = r.duplicates ?? [];
@@ -139,31 +144,40 @@ export async function eatFiles(files: File[]) {
   busy = false;
 
   const result = last!;
-  showToast(summarise(result));
+  const said = summarise(result);
+  // Dropped on the viewer of the document it would open: that page already shows it, so no Open.
+  const here = window.location.hash.replace(/^#/, '').split('?')[0];
+  showToast(here === said.actionTo ? { text: said.text } : said);
   const toFolder = getState().settings.unplaceable === 'folder';
   const waiting = toFolder ? 0 : result.review.length;
   const parked = toFolder ? result.review.length : 0;
   const skipped = result.errors.length;
-  const cause = skipCause(result.errors);
+  const { notStored, unread, noRoom } = skips(result.errors);
+  const kept = notStored.length;
+  const unreadable = unread.length;
   const filed = result.sorted.length;
   const had = result.duplicates.length;
   const back = result.restored.length;
   const done = filed + parked + back;
-  // The owl says what really happened: it never claims "All sorted" when a file was skipped,
-  // and it does not blame the files when the browser had no room to keep them.
+  // The owl says what really happened: it never claims "All sorted" when a file was skipped, and it
+  // only blames the files it couldn't read, not the ones the browser had no room (or no permission) to keep.
+  const notKept = noRoom ? `I had no room for ${kept}` : `I couldn't keep ${kept}`;
+  // A sentence per cause, after "Filed 2." or on its own when both causes are there.
+  const lostSome = [kept ? `${notKept}.` : '', unreadable ? `I couldn't read ${unreadable}.` : ''].filter(Boolean).join(' ');
   const lostAll =
-    cause === 'room'
-      ? `There's no room left to keep ${skipped === 1 ? 'that one' : 'those'}`
-      : cause === 'store'
-        ? `Hmm, I couldn't keep ${skipped === 1 ? 'that one' : `those ${skipped} files`}`
-        : skipped === 1
+    kept && unreadable
+      ? lostSome
+      : kept
+        ? noRoom
+          ? `There's no room left to keep ${kept === 1 ? 'that one' : 'those'}`
+          : `Hmm, I couldn't keep ${kept === 1 ? 'that one' : `those ${kept} files`}`
+        : unreadable === 1
           ? "Hmm, I can't read that one"
-          : `Hmm, I couldn't read those ${skipped} files`;
-  const lostSome = cause === 'room' ? `I had no room for ${skipped}` : cause === 'store' ? `I couldn't keep ${skipped}` : `I couldn't read ${skipped}`;
+          : `Hmm, I couldn't read those ${unreadable} files`;
   if (waiting && !filed) overrideOwl('confused', owlNotSure(waiting));
   else if (waiting) overrideOwl('sorted', `Yum. ${plural(waiting, 'file')} still need${waiting === 1 ? 's' : ''} you.`);
   else if (skipped && !done) overrideOwl('confused', lostAll);
-  else if (skipped) overrideOwl('sorted', `Filed ${done}. ${lostSome}.`);
+  else if (skipped) overrideOwl('sorted', `Filed ${done}. ${lostSome}`);
   else if (back && !filed && !parked) overrideOwl('sorted', back === 1 ? 'I put it back where it belongs' : 'I put them back where they belong');
   else if (had && !filed && !parked) overrideOwl('idle', had === 1 ? 'I already have that one' : 'I already have those');
   else if (had) overrideOwl('sorted', `Filed ${done}. I already had ${had}.`);

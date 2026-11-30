@@ -50,10 +50,10 @@ function ViewerBody({ doc, color }: { doc: Doc; color: string }) {
   const [dialog, setDialog] = useState<'demo' | 'missing' | null>(null);
   const pins = useMemo(() => pinNumbers(doc), [doc]);
 
-  // The page renderer only needs a new document object when the file itself changes,
+  // The page renderer only needs a new document object when the file itself changes (fileAt: stored again),
   // so adding notes or marking it opened does not re-render the PDF page.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const previewDoc = useMemo(() => doc, [doc.id, doc.hasFile, doc.kind, doc.pages]);
+  const previewDoc = useMemo(() => doc, [doc.id, doc.hasFile, doc.kind, doc.pages, doc.fileAt]);
 
   const setPage = useCallback(
     (p: number) => {

@@ -214,12 +214,19 @@
     bottom: 140px;
   }
 }
-/* Up to about 1300px the centred toast reaches the owl's bubble (after a drop both speak at once):
-   while the bubble shows, the toast sits above it. Below 641px tall the owl has no bubble. */
-@media (min-width: 901px) and (max-width: 1320px) and (min-height: 641px) {
-  .corner-owl:not(.corner-owl--away):has(.corner-owl__bubble) ~ .toast-region .toast {
-    bottom: 160px;
-  }
+/* Wider screens: a toast long enough to reach the owl starts above it (ToastHost sets its bottom), and
+   while a toast sits on the owl's speech bubble, the bubble steps aside (both say the same after a drop).
+   The toast itself never moves for a bubble that comes and goes. Visibility keeps the bubble's room.
+   The bubble goes at once (its new words are never seen under the toast) and fades back in. */
+.corner-owl__bubble {
+  transition:
+    opacity 160ms var(--ease-out),
+    visibility 160ms;
+}
+.corner-owl:has(~ .toast-region[data-over-bubble]) .corner-owl__bubble {
+  visibility: hidden;
+  opacity: 0;
+  transition: none;
 }
 
 .skip-link {

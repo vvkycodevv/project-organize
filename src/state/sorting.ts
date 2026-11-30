@@ -197,7 +197,10 @@ export function listSummary(jobs: SortJob[], state: AppState): string {
   add(count('unsorted'), 'in Unsorted');
   add(count('restored'), 'brought back');
   add(count('duplicate'), 'already in your library');
-  add(count('error'), 'skipped');
+  // Read fine but the browser could not keep them, apart from the files that could not be read.
+  const errors = jobs.filter((_, i) => now[i] === 'error');
+  add(errors.filter((j) => j.storage).length, 'not stored');
+  add(errors.filter((j) => !j.storage).length, 'skipped');
   add(count('deleted'), 'deleted');
   return parts.join(' · ');
 }
@@ -339,9 +342,9 @@ export async function sortFiles(
             throw new StorageError(e);
           }
           check();
-          // Previews cached "no file" for it: forget that, and give open pages a new copy of the document to redraw from.
+          // Previews cached "no file" for it: forget that. The new fileAt makes open pages (the viewer too) draw it again.
           forgetPreview(twin.id);
-          actions.updateDoc(twin.id, { hasFile: true });
+          actions.updateDoc(twin.id, { hasFile: true, fileAt: Date.now() });
           const now = docById(getState(), twin.id) ?? twin;
           release(now);
           if (now.module || getState().settings.unplaceable === 'folder') void writeToLibrary(now);

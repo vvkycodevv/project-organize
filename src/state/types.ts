@@ -58,6 +58,8 @@ export interface Doc {
   firstText?: string;
   /** Real file bytes live in IndexedDB under this id. Demo documents have none. */
   hasFile: boolean;
+  /** When the bytes were stored again (dropped again after the browser lost them), so open pages redraw the file. */
+  fileAt?: number;
   /** Line indexes highlighted on the placeholder page preview (demo documents). */
   highlights?: number[];
   notes: Note[];

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Navigate, Outlet, useLocation, useNavigate } from 'react-router';
 import { TopBar, type TopBarCurrent } from '../components/TopBar';
 import { APP_NAME } from '../config';
@@ -95,6 +95,42 @@ export function AppShell() {
 const TOAST_EXIT_MS = 160;
 /** Moves keyboard focus to the toast from anywhere, as in common toast libraries (Radix uses F8). */
 const TOAST_KEY = 'F8';
+/** From AppShell.css: the toast's distance from the bottom edge. Lifted, it keeps this gap above the owl. */
+const TOAST_BOTTOM = 48;
+const OWL_GAP = 12;
+/** A toast closer than this to the owl's speech bubble (with its shadow) counts as sitting on it. */
+const BUBBLE_GAP = 8;
+
+type Box = { left: number; top: number; right: number; bottom: number };
+const meets = (a: Box, b: Box, gap = 0) => a.left < b.right + gap && b.left < a.right + gap && a.top < b.bottom + gap && b.top < a.bottom + gap;
+
+/**
+ * How the toast `el` makes room for the corner owl. The toast never moves while it shows (a jump can
+ * put the page under the pointer): one that would cover the owl starts above it (`lift`, px from the
+ * bottom), and the owl's speech bubble steps aside while the toast sits on it. Read from layout boxes,
+ * so entrance animations and the compact owl's scale don't count.
+ */
+function owlRoom(el: HTMLElement): { lift: number | null; overBubble: boolean } {
+  const owl = document.querySelector<HTMLElement>('.corner-owl');
+  const ring = owl?.querySelector<HTMLElement>('.corner-owl__ring');
+  if (!owl || !ring) return { lift: null, overBubble: false };
+  const vw = document.documentElement.clientWidth;
+  const vh = document.documentElement.clientHeight;
+  const cs = getComputedStyle(owl);
+  const ox = vw - parseFloat(cs.right) - owl.offsetWidth;
+  const oy = vh - parseFloat(cs.bottom) - owl.offsetHeight;
+  const boxOf = (e: HTMLElement): Box => ({ left: ox + e.offsetLeft, top: oy + e.offsetTop, right: ox + e.offsetLeft + e.offsetWidth, bottom: oy + e.offsetTop + e.offsetHeight });
+  const ringBox = boxOf(ring);
+  const w = el.offsetWidth;
+  const h = el.offsetHeight;
+  const across = { left: (vw - w) / 2, right: (vw + w) / 2 };
+  const home = { ...across, top: vh - TOAST_BOTTOM - h, bottom: vh - TOAST_BOTTOM };
+  const lift = meets(home, ringBox) ? vh - ringBox.top + OWL_GAP : null;
+  const at = lift === null ? home : { ...across, top: vh - lift - h, bottom: vh - lift };
+  // Hidden bubbles keep their room (visibility), so this answer holds while the bubble is hidden.
+  const bubble = owl.querySelector<HTMLElement>('.corner-owl__bubble');
+  return { lift, overBubble: !!bubble?.offsetWidth && meets(at, boxOf(bubble), BUBBLE_GAP) };
+}
 
 /** The live region stays mounted so screen readers announce each new toast. */
 function ToastHost() {
@@ -138,6 +174,44 @@ function ToastHost() {
     hideToast();
   };
 
+  // Room for the corner owl: decided when the toast appears and again when the window or the owl changes.
+  const [room, setRoom] = useState<{ id: number; lift: number | null; overBubble: boolean } | null>(null);
+  useLayoutEffect(() => {
+    const el = toastRef.current;
+    // No toast: the last answer stays, so a leaving toast fades out where it was.
+    if (!current || !el) return;
+    const id = current.id;
+    const measure = () => {
+      const r = owlRoom(el);
+      setRoom((p) => (p?.id === id && p.lift === r.lift && p.overBubble === r.overBubble ? p : { id, ...r }));
+    };
+    measure();
+    // The owl comes and goes with the screen; its bubble with what it says (and whether it is tucked away),
+    // and the bubble changes size when its font arrives.
+    const shell = el.closest('.shell');
+    const ro = new ResizeObserver(measure);
+    const mo = new MutationObserver(() => {
+      watchOwl();
+      measure();
+    });
+    const watchOwl = () => {
+      const owl = shell?.querySelector(':scope > .corner-owl');
+      if (!owl) return;
+      mo.observe(owl, { childList: true, subtree: true, characterData: true });
+      const bubble = owl.querySelector('.corner-owl__bubble');
+      if (bubble) ro.observe(bubble);
+    };
+    if (shell) mo.observe(shell, { childList: true });
+    ro.observe(el);
+    watchOwl();
+    window.addEventListener('resize', measure);
+    return () => {
+      mo.disconnect();
+      ro.disconnect();
+      window.removeEventListener('resize', measure);
+    };
+  }, [current]);
+
   // Keep the last toast on screen briefly after it is dismissed so it can fade out.
   const [leaving, setLeaving] = useState<Toast | null>(null);
   const lastRef = useRef<Toast | null>(null);
@@ -151,12 +225,15 @@ function ToastHost() {
   }, [current]);
   const toast = current ?? leaving;
   const isLeaving = !current && !!leaving;
+  // A leaving toast fades out where it was.
+  const lift = room && toast && room.id === toast.id ? room.lift : null;
   return (
-    <div className="toast-region" role="status" aria-live="polite">
+    <div className="toast-region" role="status" aria-live="polite" data-over-bubble={current && room?.id === current.id && room.overBubble ? '' : undefined}>
       {toast && (
         <div
           ref={isLeaving ? undefined : toastRef}
           className={`toast${isLeaving ? ' toast--leaving' : ''}`}
+          style={lift === null ? undefined : { bottom: lift }}
           key={toast.id}
           inert={isLeaving}
           onPointerEnter={pauseToast}
