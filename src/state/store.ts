@@ -64,14 +64,20 @@ export function emptyState(): AppState {
 function parse(raw: string | null): AppState {
   try {
     if (!raw) return emptyState();
-    const parsed = JSON.parse(raw) as AppState;
+    // `writes` was an earlier form of `seen`: drop it.
+    const { writes, ...parsed } = JSON.parse(raw) as AppState & { writes?: unknown };
+    void writes;
     if (parsed.version !== 1) return emptyState();
+    const saved = typeof parsed.libraryId === 'string';
+    const settings = { ...DEFAULT_SETTINGS, ...parsed.settings };
+    // Saves from before library ids stored Dark whether or not anyone chose it (it was the default then).
+    if (!saved && settings.appearance === 'dark') settings.appearance = 'system';
     return {
       ...parsed,
       // Libraries saved before ids existed get the same fixed id in every tab.
-      libraryId: typeof parsed.libraryId === 'string' ? parsed.libraryId : 'lib_saved',
+      libraryId: saved ? parsed.libraryId : 'lib_saved',
       account: hasSession() ? parsed.account : undefined,
-      settings: { ...DEFAULT_SETTINGS, ...parsed.settings },
+      settings,
     };
   } catch {
     return emptyState();
@@ -90,27 +96,43 @@ function readStored(): string | null {
 /** What this tab last wrote to storage or adopted from it. */
 let lastRaw: string | null = readStored();
 
-/** This tab's saves are "TAB.1", "TAB.2", …; the state keeps the last few ids of whoever saved. */
+/**
+ * This tab's saves are numbered 1, 2, …. Each save records, per tab, the newest save of that tab it builds on
+ * (`seen`), so a tab can tell from any stored state which of its changes are in it.
+ */
 const TAB = Math.random().toString(36).slice(2, 8);
 let seq = 0;
-const RECENT_WRITES = 50;
+
+/**
+ * How long a change is kept to be made again. Two tabs only save over each other's changes while a save is
+ * still on its way between them, which takes milliseconds; the margin covers a slow or busy computer.
+ */
+const REPLAY_FOR = 10_000;
+/** A tab that has not saved for this long has nothing left to make again, so its `seen` entry can go. */
+const SEEN_FOR = 6 * REPLAY_FOR;
 
 function stamp(s: AppState): AppState {
   seq++;
-  return { ...s, writes: [...(s.writes ?? []).slice(-(RECENT_WRITES - 1)), `${TAB}.${seq}`] };
+  const now = Date.now();
+  const seen: NonNullable<AppState['seen']> = {};
+  for (const [tab, entry] of Object.entries(s.seen ?? {})) if (now - entry[1] < SEEN_FOR) seen[tab] = entry;
+  seen[TAB] = [seq, now];
+  return { ...s, seen };
 }
 
 /**
- * Changes made here that another tab may not have seen yet. When two tabs save in the same moment, one
- * save replaces the other; the tab whose change is missing makes it again on top of what is stored.
+ * Changes made here in the last few seconds. When two tabs save in the same moment, one save replaces the
+ * other, and a third tab may still save over both from an older copy. So a change is kept for the whole time,
+ * not only until it is first seen stored, and made again on any stored state that does not build on it.
  */
 let pending: { seq: number; at: number; fn: (s: AppState) => AppState }[] = [];
 
-/** The newest of this tab's saves that a stored state includes (this tab's saves build on each other). */
-function newestOwnWrite(s: AppState): number {
-  let n = 0;
-  for (const w of s.writes ?? []) if (w.startsWith(`${TAB}.`)) n = Math.max(n, Number(w.slice(TAB.length + 1)));
-  return n;
+/**
+ * The newest of this tab's saves a stored state builds on. This tab's saves build on each other (it makes its
+ * missing changes again before saving), so the state includes every change this tab made up to that save.
+ */
+function newestOwnSave(s: AppState): number {
+  return s.seen?.[TAB]?.[0] ?? 0;
 }
 
 function load(): AppState {
@@ -137,13 +159,14 @@ function syncFromStorage(): boolean {
   const sameLibrary = next.libraryId === state.libraryId;
   const mine = new Set(sameLibrary ? state.docs.filter((d) => d.isNew).map((d) => d.id) : []);
   state = { ...next, docs: next.docs.map((d) => (!!d.isNew === mine.has(d.id) ? d : { ...d, isNew: mine.has(d.id) })) };
-  const included = newestOwnWrite(next);
   const now = Date.now();
-  pending = sameLibrary ? pending.filter((p) => p.seq > included && now - p.at < 10_000) : [];
-  if (pending.length) {
+  pending = sameLibrary ? pending.filter((p) => now - p.at < REPLAY_FOR) : [];
+  const included = newestOwnSave(next);
+  const missing = pending.filter((p) => p.seq > included);
+  if (missing.length) {
     // Another tab saved at the same moment, over these changes: make them again on the stored library.
-    state = stamp(pending.reduce((s, p) => p.fn(s), state));
-    pending = pending.map((p) => ({ ...p, seq }));
+    // They keep their numbers: any later save of this tab includes them, so `seen` still tells.
+    state = stamp(missing.reduce((s, p) => p.fn(s), state));
     persist();
   }
   return true;
@@ -184,9 +207,8 @@ export function setState(next: AppState | ((s: AppState) => AppState)) {
       return;
     }
     state = stamp(next(state));
-    // A save no other tab has replaced within a few seconds is safe (storage events take milliseconds).
     const now = Date.now();
-    pending = pending.filter((p) => now - p.at < 10_000);
+    pending = pending.filter((p) => now - p.at < REPLAY_FOR);
     pending.push({ seq, at: now, fn: next });
   } else {
     // A whole new library replaces whatever this tab was still waiting to confirm.
@@ -331,12 +353,14 @@ function patchDoc(d: Doc, patch: Partial<Doc>): Doc {
 }
 
 /**
- * The owl's reason names the module it chose ("so it went to MATH"); after a code rename it names the new code.
- * What it says about the file itself ("the file name starts with MATH") stays true and stays.
+ * The owl's reason names the module it chose ("so it went to MATH (…).", "so it went to MATH.", "Dropped straight
+ * into MATH"); after a code rename it names the new code. What it says about the file itself ("the file name
+ * starts with MATH") stays true and stays.
  */
 function renameInReason(reason: string, from: string, to: string): string {
-  if (reason === `Dropped straight into ${from}`) return `Dropped straight into ${to}`;
-  return reason.replace(`so it went to ${from} (`, `so it went to ${to} (`);
+  const code = from.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  // The whole code only: renaming PRG leaves "went to PRG1" alone.
+  return reason.replace(new RegExp(`(so it went to |Dropped straight into )${code}(?![\\p{L}\\p{N}_])`, 'u'), (_, lead: string) => lead + to);
 }
 
 export function uid(prefix = 'd'): string {

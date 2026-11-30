@@ -94,8 +94,11 @@ export interface AppState {
    * that was still running for the previous one (sorting dropped files) can tell and stop.
    */
   libraryId: string;
-  /** Ids of the latest saves ("tab.seq", newest last), so a tab can tell whether its change reached storage. */
-  writes?: string[];
+  /**
+   * For each tab that saved in the last minute: [its newest save this state builds on, when it saved (ms)].
+   * A tab can tell from it whether its latest changes reached storage, or another tab saved over them.
+   */
+  seen?: Record<string, [save: number, at: number]>;
   onboarded: boolean;
   account?: Account;
   settings: Settings;

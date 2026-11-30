@@ -5,7 +5,7 @@ import { Input } from '../components/Input';
 import { ModuleChip } from '../components/ModuleChip';
 import { ModuleSelect } from '../components/ModuleSelect';
 import { Owl } from '../components/Owl/Owl';
-import { fmtDate, parseDisplayDate, plural } from '../lib/dates';
+import { DATE_FORMAT_HINT, fmtDate, parseDisplayDate, plural, readDate } from '../lib/dates';
 import { writeToLibrary } from '../lib/library';
 import { kindLabel } from '../lib/sorter';
 import { useSorting, type SortJob } from '../state/sorting';
@@ -36,7 +36,9 @@ function reviewOrder(jobs: SortJob[]) {
 function dateError(draft: Draft, suggested: boolean): string | null {
   const text = draft.date.trim();
   if (!text) return suggested ? 'Add a date as DD/MM/YYYY' : null;
-  return parseDisplayDate(text) ? null : 'Use DD/MM/YYYY';
+  // A date in the right shape that can't be (31/02/2026, 10/11/0026) says what to fix.
+  const { error } = readDate(text);
+  return error === DATE_FORMAT_HINT ? 'Use DD/MM/YYYY' : error;
 }
 
 /** Scanned files have no text layer, and scanner / phone names give them away. */
