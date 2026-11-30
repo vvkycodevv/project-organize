@@ -180,11 +180,12 @@
 .settings__editor-note {
   margin-right: auto;
   font-size: 12px;
-  color: var(--color-text-muted);
+  /* Muted alone is 4.1:1 on the raised editor surface in the dark theme; a step towards the text colour reaches 5:1 */
+  color: color-mix(in srgb, var(--color-text-muted) 75%, var(--color-text));
 }
 .settings__editor-error {
   font-size: 12px;
-  color: var(--danger);
+  color: var(--danger-text);
 }
 
 /* ---------- Storage ---------- */

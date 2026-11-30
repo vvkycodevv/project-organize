@@ -20,6 +20,8 @@ export interface ModuleGuess {
   score: number; // 0..1
 }
 
+export type DateSource = 'explicit' | 'week' | 'file' | 'drop';
+
 export interface Doc {
   id: string;
   title: string;
@@ -28,6 +30,8 @@ export interface Doc {
   module: string | null;
   /** Lecture / document date, ISO yyyy-mm-dd. Drives Module > Date > Title. */
   date: string;
+  /** Where the sorter found the date; 'drop' = none found, the drop day stands in. */
+  dateSource?: DateSource;
   fileName: string;
   size: number; // bytes
   pages: number;

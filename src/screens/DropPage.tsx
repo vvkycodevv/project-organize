@@ -5,7 +5,7 @@ import { DropZone } from '../components/DropZone';
 import { fmtDate, plural } from '../lib/dates';
 import { setPageDropHandler } from '../app/dropFlow';
 import { sortFiles, useSorting, type SortJob } from '../state/sorting';
-import { docById, moduleColor, suggestedDocs, unsortedDocs, useAppState } from '../state/store';
+import { docById, findModule, moduleColor, suggestedDocs, unsortedDocs, useAppState } from '../state/store';
 import { useCornerOwl } from '../state/ui';
 import type { AppState } from '../state/types';
 import './DropPage.css';
@@ -117,12 +117,19 @@ export function DropPage() {
 const FILED_IN_UNSORTED = 'Filed in Unsorted';
 const filedInUnsorted = (job: SortJob) => job.status === 'review' && job.message === FILED_IN_UNSORTED;
 
-function statusText(job: SortJob): string {
+function statusText(job: SortJob, state: AppState): string {
   if (job.status === 'reading') return 'Reading the file…';
   if (job.status === 'sorted') return `Sorted to ${job.module} > ${fmtDate(job.date ?? '')}`;
-  // Figma 44:1136 uses "Needs review: no module found" for every file that waits in Sort Review, guesses or not;
-  // with the Unsorted folder setting the sorter says "Filed in Unsorted" instead.
-  if (job.status === 'review') return job.message ?? 'Needs review: no module found';
+  // With the Unsorted folder setting the sorter says "Filed in Unsorted".
+  if (filedInUnsorted(job)) return FILED_IN_UNSORTED;
+  if (job.status === 'review') {
+    // Say what Sort Review will offer: "no module found" only when the owl has no guess at all.
+    const top = docById(state, job.docId)?.guesses.find((g) => {
+      const m = findModule(state, g.code);
+      return !!m && !m.archived;
+    });
+    return top ? `Needs review: could be ${top.code}` : 'Needs review: no module found';
+  }
   return job.message ?? (job.status === 'error' ? "Couldn't read this file" : 'Needs review');
 }
 
@@ -157,7 +164,7 @@ function SortRow({ job, state }: { job: SortJob; state: AppState }) {
       >
         <span className="drop-page__fill" style={{ '--p': `${pct}%`, background: color } as CSSProperties} />
       </span>
-      <span className={`drop-page__status drop-page__status--${statusMod}`}>{statusText(job)}</span>
+      <span className={`drop-page__status drop-page__status--${statusMod}`}>{statusText(job, state)}</span>
     </>
   );
 

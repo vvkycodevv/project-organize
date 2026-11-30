@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type MouseEvent } from 'react';
 import { Button, ButtonLink } from '../components/Button';
 import { DocPreview } from '../components/DocPreview';
 import { Input } from '../components/Input';
@@ -7,21 +7,34 @@ import { ModuleSelect } from '../components/ModuleSelect';
 import { Owl } from '../components/Owl/Owl';
 import { fmtDate, parseDisplayDate, plural } from '../lib/dates';
 import { writeToLibrary } from '../lib/library';
-import { kindLabel } from '../lib/sorter';
+import { kindLabel, plainMarkdownLine } from '../lib/sorter';
 import { useSorting, type SortJob } from '../state/sorting';
-import { actions, findModule, moduleColor, suggestedDocs, unsortedDocs, useAppState, useToday, DEFAULT_SETTINGS } from '../state/store';
+import { actions, findModule, moduleColor, suggestedDocs, unsortedDocs, useAppState, DEFAULT_SETTINGS } from '../state/store';
 import { showToast, useCornerOwl } from '../state/ui';
-import type { AppState, Doc, Module } from '../state/types';
+import type { AppState, Doc, Module, ModuleGuess } from '../state/types';
 import './SortReview.css';
 
 /** What the student has typed in a row, before it is saved. */
 type Draft = { module: string | null; date: string; title: string };
+type Values = Pick<Doc, 'module' | 'date' | 'title'>;
+
+/**
+ * Did the sorter find the date (in the name or text, from a week number, or the file date)?
+ * Documents sorted before the source was recorded count as found when the date is not the drop day.
+ */
+function hasFoundDate(doc: Doc): boolean {
+  return doc.dateSource ? doc.dateSource !== 'drop' : doc.date !== doc.droppedAt;
+}
 
 function initialDraft(doc: Doc): Draft {
-  return doc.module ? { module: doc.module, date: fmtDate(doc.date), title: doc.title } : { module: null, date: '', title: doc.title };
+  if (doc.module) return { module: doc.module, date: fmtDate(doc.date), title: doc.title };
+  // Unsorted rows start with the date the owl found. The field stays blank when it only had the drop day (Figma 2.7).
+  return { module: null, date: hasFoundDate(doc) ? fmtDate(doc.date) : '', title: doc.title };
 }
 
 const selectId = (docId: string) => `sort-review-module-${docId}`;
+const dateId = (docId: string) => `sort-review-date-${docId}`;
+const confirmId = (docId: string) => `sort-review-confirm-${docId}`;
 
 /**
  * Latest drop day first, and within a day in the order the files were dropped, as on the Drop page and in Figma.
@@ -33,16 +46,42 @@ function reviewOrder(jobs: SortJob[]) {
     b.droppedAt.localeCompare(a.droppedAt) || (pos.get(a.id) ?? -1) - (pos.get(b.id) ?? -1) || a.addedAt - b.addedAt;
 }
 
-function dateError(draft: Draft, suggested: boolean): string | null {
+/** A date is needed once the row has a module (suggested rows always have one). */
+function dateError(draft: Draft): string | null {
   const text = draft.date.trim();
-  if (!text) return suggested ? 'Add a date as DD/MM/YYYY' : null;
+  if (!text) return draft.module ? 'Add a date as DD/MM/YYYY' : null;
   return parseDisplayDate(text) ? null : 'Use DD/MM/YYYY';
+}
+
+type Missing = 'module' | 'date' | 'both';
+function missingOf(draft: Draft): Missing | null {
+  const noModule = !draft.module;
+  const noDate = !parseDisplayDate(draft.date);
+  return noModule && noDate ? 'both' : noModule ? 'module' : noDate ? 'date' : null;
+}
+const NEEDS: Record<Missing, string> = { module: 'a module', date: 'a date', both: 'a module and a date' };
+
+/** "kickoff_W03.md still needs a date", "3 files still need a module". */
+function stillNeeds(waiting: { doc: Doc; missing: Missing }[]): string {
+  if (waiting.length === 1) return `${waiting[0].doc.fileName} still needs ${NEEDS[waiting[0].missing]}`;
+  const module = waiting.every((w) => w.missing !== 'date');
+  const date = waiting.every((w) => w.missing !== 'module');
+  const what = module && date ? NEEDS.both : module ? NEEDS.module : date ? NEEDS.date : 'a module or a date';
+  return `${waiting.length} files still need ${what}`;
 }
 
 /** Scanned files have no text layer, and scanner / phone names give them away. */
 function kindText(doc: Doc): string {
   if (doc.kind === 'PDF' && (!doc.firstText || /^(scan|img|image|photo|dsc|pxl)[\s_-]?\d/i.test(doc.fileName))) return 'Scanned PDF';
   return kindLabel(doc.kind);
+}
+
+/** The owl's best guess among the modules that are still active. */
+function activeGuesses(state: AppState, doc: Doc): ModuleGuess[] {
+  return doc.guesses.filter((g) => {
+    const m = findModule(state, g.code);
+    return !!m && !m.archived;
+  });
 }
 
 function focusModuleSelect(docId: string) {
@@ -59,33 +98,41 @@ function focusModuleSelect(docId: string) {
 /** 2.7 Sort Review (144:2721) and 2.7e Sort Review / All clear (144:2735). */
 export function SortReview() {
   const state = useAppState();
-  const today = useToday();
   const order = reviewOrder(useSorting().jobs);
   const suggested = suggestedDocs(state).sort(order);
   const unsorted = unsortedDocs(state).sort(order);
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const [touched, setTouched] = useState<Record<string, boolean>>({});
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  // Filing removes the focused row; focus then moves to the row that takes its place, or to All clear.
+  const focusAfterFiling = useRef<string | null>(null);
+  const [filedHere, setFiledHere] = useState(false);
+  useEffect(() => {
+    const id = focusAfterFiling.current;
+    if (!id) return;
+    focusAfterFiling.current = null;
+    document.getElementById(id)?.focus();
+  });
 
   useCornerOwl(
     unsorted.length ? 'confused' : 'idle',
     unsorted.length ? 'Not sure where this one goes.\nHelp me out?' : 'Drop files on me',
   );
 
-  if (!suggested.length && !unsorted.length) return <AllClear />;
+  if (!suggested.length && !unsorted.length) return <AllClear focusHeading={filedHere} />;
 
   const draftOf = (doc: Doc) => drafts[doc.id] ?? initialDraft(doc);
   const patch = (doc: Doc, p: Partial<Draft>) => setDrafts((d) => ({ ...d, [doc.id]: { ...(d[doc.id] ?? initialDraft(doc)), ...p } }));
   const touch = (id: string) => setTouched((t) => (t[id] ? t : { ...t, [id]: true }));
 
-  const all = [...unsorted, ...suggested];
+  // Rows in page order: Suggested above Unsorted.
+  const rows = [...suggested, ...unsorted];
   // Before the student picks a row the preview shows the first unsorted file with no row highlight, as in Figma.
-  const selected = all.find((d) => d.id === selectedId) ?? unsorted[0] ?? suggested[0];
+  const selected = rows.find((d) => d.id === selectedId) ?? unsorted[0] ?? suggested[0];
   const modulesFor = (draft: Draft) => state.modules.filter((m) => !m.archived || m.code === draft.module);
 
   /** Values to store for a row, or null when the row is not complete yet. */
-  const resolved = (doc: Doc): Pick<Doc, 'module' | 'date' | 'title'> | null => {
-    const d = draftOf(doc);
+  const resolve = (doc: Doc, d: Draft = draftOf(doc)): Values | null => {
     const iso = parseDisplayDate(d.date);
     if (!d.module || !iso) return null;
     return { module: d.module, date: iso, title: d.title.trim() || doc.title };
@@ -99,75 +146,104 @@ export function SortReview() {
     });
   };
 
-  const fileRow = (doc: Doc) => {
-    const values = resolved(doc);
-    if (!values) {
-      touch(doc.id);
-      if (!draftOf(doc).module) focusModuleSelect(doc.id);
-      return;
-    }
-    const isNew = !doc.module;
+  const store = (doc: Doc, values: Values) => {
     // The owl's reason no longer applies once the student chose the module ("You filed it in …").
-    if (isNew) actions.updateDoc(doc.id, { ...values, confirmed: true, isNew: true, reason: '' });
+    if (!doc.module) actions.updateDoc(doc.id, { ...values, confirmed: true, isNew: true, reason: '' });
     else actions.confirmDoc(doc.id, values.module !== doc.module ? { ...values, reason: '' } : values);
     void writeToLibrary({ ...doc, ...values, confirmed: true });
+  };
+
+  /** Before rows are filed: the next row stays selected and gets focus (the one after, else the one before). */
+  const moveOnFrom = (ids: string[]) => {
+    const gone = new Set(ids);
+    const at = rows.findIndex((d) => gone.has(d.id));
+    const next = rows.slice(at + 1).find((d) => !gone.has(d.id)) ?? rows.slice(0, at).reverse().find((d) => !gone.has(d.id));
+    if (next) {
+      setSelectedId(next.id);
+      focusAfterFiling.current = next.module ? confirmId(next.id) : selectId(next.id);
+    }
+    setFiledHere(true);
+  };
+
+  /** Point at what is missing: the module picker, else the date field with its message. */
+  const showMissing = (doc: Doc, draft: Draft) => {
+    touch(doc.id);
+    setSelectedId(doc.id);
+    if (!draft.module) focusModuleSelect(doc.id);
+    else document.getElementById(dateId(doc.id))?.focus();
+  };
+
+  /** Save, Confirm and "Put in": file the row, or show what it still needs. */
+  const fileRow = (doc: Doc, change: Partial<Draft> = {}) => {
+    const draft = { ...draftOf(doc), ...change };
+    const values = resolve(doc, draft);
+    if (!values) {
+      if (change.module) patch(doc, change);
+      showMissing(doc, draft);
+      return;
+    }
+    moveOnFrom([doc.id]);
+    store(doc, values);
     forget([doc.id]);
     showToast({ text: `Filed to ${values.module} > ${fmtDate(values.date)} > ${values.title}`, actionLabel: 'View', actionTo: `/doc/${doc.id}` });
   };
 
-  const confirmAll = () => {
-    // A suggested row with a broken date blocks everything, so nothing is filed with a date the student did not mean.
-    const broken = suggested.find((doc) => !resolved(doc));
-    if (broken) {
-      touch(broken.id);
-      setSelectedId(broken.id);
-      document.getElementById(`sort-review-date-${broken.id}`)?.focus();
+  const putInTopGuess = (doc: Doc) => {
+    const top = activeGuesses(state, doc)[0];
+    if (!top) {
+      setSelectedId(doc.id);
+      focusModuleSelect(doc.id);
       return;
     }
-    const patches: Record<string, Partial<Doc>> = {};
+    fileRow(doc, { module: top.code });
+  };
+
+  const confirmAll = () => {
+    // A suggested row with a broken date blocks everything, so nothing is filed with a date the student did not mean.
+    const broken = suggested.find((doc) => !resolve(doc));
+    if (broken) {
+      showMissing(broken, draftOf(broken));
+      return;
+    }
     const filed: Doc[] = [];
-    for (const doc of suggested) {
-      const values = resolved(doc)!;
+    const waiting: { doc: Doc; missing: Missing }[] = [];
+    for (const doc of rows) {
+      const values = resolve(doc);
+      if (values) filed.push(doc);
+      else waiting.push({ doc, missing: missingOf(draftOf(doc)) ?? 'both' });
+    }
+    if (!waiting.length) setFiledHere(true);
+    const patches: Record<string, Partial<Doc>> = {};
+    for (const doc of filed.filter((d) => d.module)) {
+      const values = resolve(doc)!;
       patches[doc.id] = values.module !== doc.module ? { ...values, reason: '' } : values;
-      filed.push({ ...doc, ...values, confirmed: true });
     }
     actions.confirmAll(patches);
-    const waiting: Doc[] = [];
-    for (const doc of unsorted) {
-      const values = resolved(doc);
-      if (!values) {
-        waiting.push(doc);
-        continue;
-      }
-      actions.updateDoc(doc.id, { ...values, confirmed: true, isNew: true, reason: '' });
-      filed.push({ ...doc, ...values, confirmed: true });
+    for (const doc of filed) {
+      const values = resolve(doc)!;
+      if (!doc.module) actions.updateDoc(doc.id, { ...values, confirmed: true, isNew: true, reason: '' });
+      void writeToLibrary({ ...doc, ...values, confirmed: true });
     }
-    for (const doc of filed) void writeToLibrary(doc);
     forget(filed.map((d) => d.id));
     if (waiting.length) {
-      const first = waiting[0];
-      setSelectedId(first.id);
-      for (const doc of waiting) touch(doc.id);
-      showToast({
-        text: waiting.length === 1 ? `${first.fileName} still needs a module` : `${waiting.length} files still need a module`,
-      });
-      focusModuleSelect(first.id);
+      for (const { doc } of waiting) touch(doc.id);
+      const need = stillNeeds(waiting);
+      showToast({ text: filed.length ? `${plural(filed.length, 'file')} filed · ${need}` : need });
+      showMissing(waiting[0].doc, draftOf(waiting[0].doc));
     } else if (filed.length) {
       showToast({ text: `${plural(filed.length, 'file')} filed`, actionLabel: 'View', actionTo: '/timeline' });
     }
   };
 
-  const putInTopGuess = (doc: Doc) => {
-    const top = doc.guesses.find((g) => findModule(state, g.code) && !findModule(state, g.code)?.archived);
-    if (!top) return focusModuleSelect(doc.id);
-    const d = draftOf(doc);
-    patch(doc, { module: top.code, date: !doc.module && !d.date.trim() ? fmtDate(today) : d.date });
-    setSelectedId(doc.id);
-  };
-
+  // The preview follows the row the student clicks or edits, not keyboard focus passing through other rows,
+  // so its buttons act on the row the student was working on.
   const rowProps = (doc: Doc) => ({
     onClick: () => setSelectedId(doc.id),
-    onFocus: () => setSelectedId(doc.id),
+    onPatch: (p: Partial<Draft>) => {
+      patch(doc, p);
+      setSelectedId(doc.id);
+    },
+    onTouch: () => touch(doc.id),
     onSubmit: (e: FormEvent) => {
       e.preventDefault();
       fileRow(doc);
@@ -208,8 +284,6 @@ export function SortReview() {
                   modules={modulesFor(draftOf(doc))}
                   selected={doc.id === selectedId}
                   showErrors={!!touched[doc.id]}
-                  onPatch={(p) => patch(doc, p)}
-                  onTouch={() => touch(doc.id)}
                   {...rowProps(doc)}
                 />
               ))}
@@ -238,23 +312,25 @@ export function SortReview() {
                   modules={modulesFor(draftOf(doc))}
                   selected={doc.id === selectedId}
                   showErrors={!!touched[doc.id]}
-                  onPatch={(p) => patch(doc, p)}
-                  onTouch={() => touch(doc.id)}
                   unsorted
+                  suggestion={activeGuesses(state, doc)[0]?.code}
+                  onPut={() => putInTopGuess(doc)}
                   {...rowProps(doc)}
                 />
               ))}
             </section>
           )}
 
-          <FilingPreview state={state} docs={[...suggested, ...unsorted]} draftOf={draftOf} />
+          <FilingPreview state={state} docs={rows} draftOf={draftOf} />
         </div>
 
         {selected && (
           <FilePreview
             key={selected.id}
             doc={selected}
+            draftModule={draftOf(selected).module}
             state={state}
+            onConfirm={() => fileRow(selected)}
             onPut={() => putInTopGuess(selected)}
             onPick={() => {
               setSelectedId(selected.id);
@@ -273,43 +349,59 @@ type RowProps = {
   modules: Module[];
   selected: boolean;
   unsorted?: boolean;
+  /** The owl's best guess for an unsorted row, offered as "Put in X" under the module picker. */
+  suggestion?: string;
   showErrors: boolean;
   onPatch: (p: Partial<Draft>) => void;
   onTouch: () => void;
   onClick: () => void;
-  onFocus: () => void;
+  onPut?: () => void;
   onSubmit: (e: FormEvent) => void;
 };
 
 /** Review Row (44:1256 suggested, 44:1276 unsorted). Enter in any field confirms the row. */
-function ReviewRow({ doc, draft, modules, selected, unsorted, showErrors, onPatch, onTouch, onClick, onFocus, onSubmit }: RowProps) {
-  const error = showErrors ? dateError(draft, !unsorted) : null;
-  const ready = !!draft.module && !!parseDisplayDate(draft.date);
+function ReviewRow({ doc, draft, modules, selected, unsorted, suggestion, showErrors, onPatch, onTouch, onClick, onPut, onSubmit }: RowProps) {
+  const error = showErrors ? dateError(draft) : null;
   const errId = `sort-review-date-err-${doc.id}`;
+  const offer = unsorted && suggestion && !draft.module && onPut ? suggestion : null;
   return (
     <form
       className={`sort-review__row${unsorted ? ' sort-review__row--unsorted' : ''}${selected ? ' sort-review__row--selected' : ''}`}
       onClick={onClick}
-      onFocus={onFocus}
       onSubmit={onSubmit}
       noValidate
     >
       <span className="sort-review__file" title={doc.fileName}>
         {doc.fileName}
       </span>
-      <ModuleSelect
-        id={selectId(doc.id)}
-        className="sort-review__module"
-        look="chip"
-        modules={modules}
-        value={draft.module}
-        onChange={(code) => onPatch({ module: code })}
-        placeholder="Select module"
-        aria-label={`Module for ${doc.fileName}`}
-      />
+      <div className="sort-review__module">
+        <ModuleSelect
+          id={selectId(doc.id)}
+          look="chip"
+          modules={modules}
+          value={draft.module}
+          onChange={(code) => onPatch({ module: code })}
+          placeholder="Select module"
+          aria-label={`Module for ${doc.fileName}`}
+        />
+        {offer && (
+          <button
+            type="button"
+            className="sort-review__put"
+            aria-label={`Put in ${offer}: ${doc.fileName}`}
+            onClick={(e: MouseEvent) => {
+              // Filing moves the selection on; the row's own click handler must not pull it back.
+              e.stopPropagation();
+              onPut!();
+            }}
+          >
+            Put in {offer}
+          </button>
+        )}
+      </div>
       <div className="sort-review__date">
         <Input
-          id={`sort-review-date-${doc.id}`}
+          id={dateId(doc.id)}
           value={draft.date}
           placeholder="DD/MM/YYYY"
           inputMode="numeric"
@@ -333,21 +425,10 @@ function ReviewRow({ doc, draft, modules, selected, unsorted, showErrors, onPatc
         autoComplete="off"
         onChange={(e) => onPatch({ title: e.target.value })}
       />
-      {unsorted ? (
-        <Button
-          type="submit"
-          variant="secondary"
-          className="sort-review__action"
-          disabled={!ready}
-          title={ready ? undefined : 'Pick a module and a date first'}
-        >
-          Save
-        </Button>
-      ) : (
-        <Button type="submit" variant="secondary" className="sort-review__action">
-          Confirm
-        </Button>
-      )}
+      {/* Always enabled: pressing it with something missing points at the field that needs it. */}
+      <Button type="submit" variant="secondary" className="sort-review__action" id={unsorted ? undefined : confirmId(doc.id)}>
+        {unsorted ? 'Save' : 'Confirm'}
+      </Button>
     </form>
   );
 }
@@ -404,9 +485,26 @@ function FilingPreview({ state, docs, draftOf }: { state: AppState; docs: Doc[];
 }
 
 /** File Preview (63:2438): what the owl saw on page 1 and where it thinks the file belongs. */
-function FilePreview({ doc, state, onPut, onPick }: { doc: Doc; state: AppState; onPut: () => void; onPick: () => void }) {
-  const guesses = doc.guesses.filter((g) => findModule(state, g.code) && !findModule(state, g.code)?.archived);
+function FilePreview({
+  doc,
+  draftModule,
+  state,
+  onConfirm,
+  onPut,
+  onPick,
+}: {
+  doc: Doc;
+  draftModule: string | null;
+  state: AppState;
+  onConfirm: () => void;
+  onPut: () => void;
+  onPick: () => void;
+}) {
+  const guesses = activeGuesses(state, doc);
   const top = guesses[0];
+  // A suggested file already in the owl's module is confirmed, not "put in" the module it is in.
+  const confirm = !!doc.module && (!top || draftModule === top.code);
+  const firstText = doc.kind === 'MD' && doc.firstText ? plainMarkdownLine(doc.firstText) : doc.firstText;
   return (
     <aside className="sort-review__preview" aria-label={`Preview of ${doc.fileName}`}>
       <div className="sort-review__preview-head">
@@ -422,12 +520,12 @@ function FilePreview({ doc, state, onPut, onPick }: { doc: Doc; state: AppState;
           <DocPreview doc={doc} page={1} showPageNumber={false} highlights={doc.highlights ?? (doc.firstText ? [1, 2] : [])} />
         </div>
       </div>
-      {(doc.firstText || guesses.length > 0) && (
+      {(firstText || guesses.length > 0) && (
         <div className="sort-review__detected">
-          {doc.firstText && (
+          {firstText && (
             <>
               <p className="sort-review__label">Text I found on page 1</p>
-              <p className="sort-review__quote">"{doc.firstText}"</p>
+              <p className="sort-review__quote">"{firstText}"</p>
             </>
           )}
           {guesses.length > 0 && (
@@ -449,10 +547,16 @@ function FilePreview({ doc, state, onPut, onPick }: { doc: Doc; state: AppState;
         </div>
       )}
       <div className="sort-review__preview-actions">
-        {top && (
-          <Button variant="primary" onClick={onPut}>
-            Put in {top.code}
+        {confirm ? (
+          <Button variant="primary" onClick={onConfirm} aria-label={`Confirm ${doc.fileName}`}>
+            Confirm
           </Button>
+        ) : (
+          top && (
+            <Button variant="primary" onClick={onPut}>
+              Put in {top.code}
+            </Button>
+          )
         )}
         <Button variant="secondary" onClick={onPick}>
           {top ? 'Pick another' : 'Pick a module'}
@@ -463,7 +567,12 @@ function FilePreview({ doc, state, onPut, onPick }: { doc: Doc; state: AppState;
 }
 
 /** 2.7e Sort Review / All clear (144:2735). */
-function AllClear() {
+function AllClear({ focusHeading = false }: { focusHeading?: boolean }) {
+  // When the last row was just filed, focus lands on the heading instead of dropping to the page.
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (focusHeading) heading.current?.focus();
+  }, [focusHeading]);
   return (
     <div className="page sort-review sort-review--clear">
       <header className="page-header">
@@ -474,7 +583,9 @@ function AllClear() {
       </header>
       <div className="sort-review__clear">
         <Owl mood="happy" size={160} />
-        <h2 className="sort-review__clear-title">All clear</h2>
+        <h2 className="sort-review__clear-title" ref={heading} tabIndex={-1}>
+          All clear
+        </h2>
         <p className="sort-review__clear-text">Every file found its module, and any I can't place will wait here</p>
         <ButtonLink variant="secondary" to="/dashboard">
           Back to dashboard

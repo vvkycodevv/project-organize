@@ -7,6 +7,8 @@ export interface Toast {
   text: string;
   actionLabel?: string;
   actionTo?: string;
+  /** No countdown: stays until used, dismissed, replaced or the student leaves the screen. */
+  sticky?: boolean;
 }
 
 export type OverlayPhase = 'none' | 'hungry' | 'eating';
@@ -61,11 +63,19 @@ export function useCornerOwl(mood: OwlMood, message: string | null, hidden = fal
 let toastId = 0;
 let toastTimer: number | undefined;
 let toastMs = 9000;
-export function showToast(t: Omit<Toast, 'id'>, ms = 9000) {
+const startToastTimer = (ms: number) => {
+  if (Number.isFinite(ms)) toastTimer = window.setTimeout(() => setUi({ toast: null }), ms);
+};
+/**
+ * Show a toast. A plain message closes after `ms`. A toast with an action has no countdown, so
+ * keyboard and screen-reader users can reach it (F8) without racing a timer; the shell closes it
+ * when the student moves to another screen.
+ */
+export function showToast(t: Omit<Toast, 'id' | 'sticky'>, ms = t.actionLabel && t.actionTo ? Infinity : 9000) {
   window.clearTimeout(toastTimer);
   toastMs = ms;
-  setUi({ toast: { ...t, id: ++toastId } });
-  toastTimer = window.setTimeout(() => setUi({ toast: null }), ms);
+  setUi({ toast: { ...t, id: ++toastId, sticky: !Number.isFinite(ms) } });
+  startToastTimer(ms);
 }
 export function hideToast() {
   window.clearTimeout(toastTimer);
@@ -77,7 +87,7 @@ export function pauseToast() {
 }
 export function resumeToast() {
   window.clearTimeout(toastTimer);
-  if (s.toast) toastTimer = window.setTimeout(() => setUi({ toast: null }), Math.min(toastMs, 4000));
+  if (s.toast && !s.toast.sticky) startToastTimer(Math.min(toastMs, 4000));
 }
 
 let overrideTimer: number | undefined;
