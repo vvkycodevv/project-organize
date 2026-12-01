@@ -32,6 +32,15 @@ function skips(errors: SortJob[]) {
   return { notStored, unread, noRoom: notStored.length > 0 && notStored.every((j) => j.storage === 'full') };
 }
 
+/**
+ * Files just filed are what the Timeline shows next (a toast's View opens their week, and a drop selects
+ * the week of its new files), so a module filter that would hide any of them goes back to all modules.
+ */
+export function revealFiled(modules: (string | null)[]) {
+  const filter = getUi().moduleFilter;
+  if (filter !== 'all' && modules.some((m) => m && m !== filter)) setUi({ moduleFilter: 'all' });
+}
+
 /** One file by its name, more by their count. */
 const named = (jobs: SortJob[]) => (jobs.length === 1 ? jobs[0].fileName : plural(jobs.length, 'file'));
 
@@ -123,6 +132,7 @@ export async function eatFiles(files: File[]) {
   busy = false;
 
   const result = last!;
+  revealFiled(result.sorted.map((d) => d.module));
   const said = summarise(result);
   // Dropped on the viewer of the document it would open: that page already shows it, so no Open.
   const here = window.location.hash.replace(/^#/, '').split('?')[0];

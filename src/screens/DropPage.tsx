@@ -3,14 +3,14 @@ import { Link } from 'react-router';
 import { ButtonLink } from '../components/Button';
 import { DropZone } from '../components/DropZone';
 import { fmtDate, plural } from '../lib/dates';
-import { setPageDropHandler } from '../app/dropFlow';
+import { revealFiled, setPageDropHandler } from '../app/dropFlow';
 import { isCurrent, jobNow, listSummary, sortFiles, useSorting, type SortJob } from '../state/sorting';
 import { docById, findModule, moduleColor, suggestedDocs, unsortedDocs, useAppState } from '../state/store';
 import { owlNotSure, useCornerOwl } from '../state/ui';
 import type { AppState } from '../state/types';
 import './DropPage.css';
 
-const drop = (files: File[]) => void sortFiles(files);
+const drop = (files: File[]) => void sortFiles(files).then((r) => revealFiled(r.sorted.map((d) => d.module)));
 
 /**
  * The rows to list. The sorting store keeps only the files still being read when a new batch starts, so a

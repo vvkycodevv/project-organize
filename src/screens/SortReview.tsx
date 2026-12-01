@@ -12,6 +12,7 @@ import { reasonForDate } from './doc/reason';
 import { useSorting, type SortJob } from '../state/sorting';
 import { actions, findModule, moduleColor, suggestedDocs, unsortedDocs, useAppState, DEFAULT_SETTINGS } from '../state/store';
 import { owlNotSure, showToast, useCornerOwl } from '../state/ui';
+import { revealFiled } from '../app/dropFlow';
 import type { AppState, Doc, Module, ModuleGuess } from '../state/types';
 import './SortReview.css';
 
@@ -188,6 +189,7 @@ export function SortReview() {
     }
     moveOnFrom([doc.id]);
     store(doc, values);
+    revealFiled([values.module]);
     forget([doc.id]);
     showToast({ text: `Filed to ${values.module} > ${fmtDate(values.date)} > ${values.title}`, actionLabel: 'View', actionTo: `/doc/${doc.id}` });
   };
@@ -237,6 +239,7 @@ export function SortReview() {
       if (!doc.module) actions.updateDoc(doc.id, { ...values, confirmed: true, isNew: true, reason: '' });
       void writeToLibrary({ ...doc, ...values, confirmed: true });
     }
+    revealFiled(filed.map((doc) => resolve(doc)!.module));
     forget(filed.map((d) => d.id));
     if (waiting.length) {
       for (const { doc } of waiting) touch(doc.id);
