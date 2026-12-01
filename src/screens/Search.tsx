@@ -23,6 +23,7 @@ import {
   type SearchFilters,
   type SearchResult,
 } from './doc/search';
+import type { NotesLinkState } from './doc/notes';
 import { DocMenu } from './doc/shared';
 import './Search.css';
 
@@ -97,10 +98,13 @@ const placeOf = (entry: string) => loadPlaces().find(([k]) => k === entry)?.[1] 
 const entryKey = (rendered: string) => ((window.history.state as { key?: unknown } | null)?.key as string | undefined) ?? rendered;
 
 /**
- * Page texts from IndexedDB, which documents have been looked up (with or without text), and
- * the long PDFs whose text after page 60 is still being read in the background.
+ * Page texts from IndexedDB, which documents have been looked up (with or without text) and for
+ * which version of their file (fileAt), and the long PDFs whose text after page 60 is still being
+ * read in the background.
  */
-type TextCache = { texts: Map<string, string[]>; checked: Set<string>; reading: Set<string> };
+type TextCache = { texts: Map<string, string[]>; checked: Map<string, number>; reading: Set<string> };
+/** The version of a document's file: a file dropped again (in any tab) has a newer one, and its texts are read again. */
+const fileAtOf = (d: Doc) => d.fileAt ?? 0;
 
 const READ_POLL_MS = 1000;
 /** A long PDF has this long after it was added for the rest of its text to arrive (more for more pages). */
@@ -144,13 +148,20 @@ export function Search() {
   const cancelHover = () => window.clearTimeout(hoverTimer.current);
   useEffect(() => () => window.clearTimeout(hoverTimer.current), []);
 
-  // Page texts: all of them on the first visit, then each new document's as it arrives
-  // (a drop on this screen or in another tab adds documents while Search stays open).
-  const docIds = state.docs.map((d) => d.id).join('\n');
+  // Page texts: all of them on the first visit, then each new document's as it arrives (a drop on
+  // this screen or in another tab adds documents while Search stays open), and again for a file
+  // brought back by dropping it again (its fileAt changes, in this tab and the others).
+  const docKeys = state.docs.map((d) => `${d.id}\t${fileAtOf(d)}`).join('\n');
   useEffect(() => {
     let cancelled = false;
-    const ids = docIds ? docIds.split('\n') : [];
-    const missing = textCache ? ids.filter((id) => !textCache.checked.has(id)) : null;
+    const versions = new Map(
+      (docKeys ? docKeys.split('\n') : []).map((k): [string, number] => {
+        const [id, at] = k.split('\t');
+        return [id, Number(at)];
+      }),
+    );
+    const ids = [...versions.keys()];
+    const missing = textCache ? ids.filter((id) => textCache.checked.get(id) !== versions.get(id)) : null;
     if (missing && !missing.length) return;
     const load: Promise<Map<string, string[]>> = missing
       ? Promise.all(missing.map((id) => getTexts(id).catch(() => undefined))).then(
@@ -163,16 +174,24 @@ export function Search() {
       const docs = new Map(getState().docs.map((d) => [d.id, d]));
       setTextCache((prev) => {
         const texts = new Map(prev?.texts);
-        for (const [id, pages] of found) texts.set(id, pages);
         const looked = missing ?? ids;
+        for (const id of looked) texts.delete(id);
+        for (const [id, pages] of found) texts.set(id, pages);
         const reading = new Set([...(prev?.reading ?? []), ...looked].filter((id) => stillReading(docs.get(id), texts.get(id), now)));
-        return { texts, checked: new Set([...(prev?.checked ?? []), ...looked, ...found.keys()]), reading };
+        const checked = new Map(prev?.checked);
+        for (const id of looked) checked.set(id, versions.get(id) ?? 0);
+        // Texts of a document this list does not have yet (it arrives in a moment): read for the file as it is now.
+        for (const id of found.keys()) {
+          const d = docs.get(id);
+          if (!versions.has(id) && d) checked.set(id, fileAtOf(d));
+        }
+        return { texts, checked, reading };
       });
     });
     return () => {
       cancelled = true;
     };
-  }, [docIds, textCache]);
+  }, [docKeys, textCache]);
 
   // Long PDFs: the text after page 60 is stored a moment after the document arrives, so look
   // again until it is all there (or it stops coming).
@@ -229,9 +248,9 @@ export function Search() {
     return (filtersOn ? recent : recent.slice(0, RECENT_LIMIT)).map((doc) => ({ doc, score: 0, matches: [], fieldMatches: [], previewPage: 1 }));
   }, [allDocs, allModules, fModule, fKind, fDate, rangeFrom, rangeTo, texts, deferredQuery, filtersOn]);
 
-  // Still reading page texts (on the first visit, for documents that just arrived, or the rest
-  // of a long PDF): not "No results" yet.
-  const loading = hasQuery && (!textCache || textCache.reading.size > 0 || allDocs.some((d) => !textCache.checked.has(d.id)));
+  // Still reading page texts (on the first visit, for documents that just arrived or were brought
+  // back, or the rest of a long PDF): not "No results" yet.
+  const loading = hasQuery && (!textCache || textCache.reading.size > 0 || allDocs.some((d) => textCache.checked.get(d.id) !== fileAtOf(d)));
   const noResults = hasQuery && !loading && results.length === 0;
   const emptyLibrary = allDocs.length === 0;
   // The empty library's "Drop documents" button goes away once the chosen files arrive. Focus
@@ -631,7 +650,13 @@ function PreviewPanel({ result, hasQuery, onOpen }: { result: SearchResult; hasQ
                 const s = qs.toString();
                 return (
                   <li key={i}>
-                    <Link to={`/doc/${doc.id}${s ? `?${s}` : ''}`} onClick={onOpen} className="search__match">
+                    <Link
+                      to={`/doc/${doc.id}${s ? `?${s}` : ''}`}
+                      // The viewer brings this note into view once (route state it then drops, so Back and Forward don't).
+                      state={m.noteId ? ({ showNote: m.noteId } satisfies NotesLinkState) : undefined}
+                      onClick={onOpen}
+                      className="search__match"
+                    >
                       {text}
                     </Link>
                   </li>

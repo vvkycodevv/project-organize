@@ -9,7 +9,7 @@ import { actions } from '../../state/store';
 import type { Doc, Note } from '../../state/types';
 import { showToast } from '../../state/ui';
 import { readDraft, writeDraft } from './drafts';
-import { downloadText, notesMarkdown, sortedNotes } from './notes';
+import { downloadText, noteItemId, notesMarkdown, sortedNotes, type NotesAsk } from './notes';
 import { DocMenu } from './shared';
 import { Icon } from '../../components/Icon';
 
@@ -49,9 +49,12 @@ function pageSelection(): string {
   return sel.toString();
 }
 
-/** True when all of `el` shows: inside the window and inside every box around it that clips (the page's scroller). */
+/** True when all of `el` shows: inside the window and inside every box around it that clips (the page's scroller).
+ *  Its scroll margin counts as part of it (a note's keeps room for its focus ring). */
 function fullyInView(el: HTMLElement): boolean {
-  const box = el.getBoundingClientRect();
+  const rect = el.getBoundingClientRect();
+  const style = getComputedStyle(el);
+  const box = { top: rect.top - (parseFloat(style.scrollMarginTop) || 0), bottom: rect.bottom + (parseFloat(style.scrollMarginBottom) || 0) };
   let top = 0;
   let bottom = window.innerHeight;
   for (let p = el.parentElement; p; p = p.parentElement) {
@@ -70,7 +73,8 @@ export function NotesPanel({
   pins,
   showPins,
   onGoToPage,
-  takeFocus,
+  ask,
+  onAsked,
 }: {
   doc: Doc;
   page: number;
@@ -78,8 +82,9 @@ export function NotesPanel({
   /** Numbered pins only where the page draws the matching markers (demo pages). */
   showPins: boolean;
   onGoToPage: (p: number) => void;
-  /** True once when the student opened the panel with "Take notes": the composer then takes focus. */
-  takeFocus: () => boolean;
+  /** Set when the panel was opened to write a note or to show one: done once, then onAsked() clears it. */
+  ask: NotesAsk | null;
+  onAsked: () => void;
 }) {
   const [scope, setScope] = useState<Scope>('all');
   // Unsaved text is kept per document (drafts.ts), so hiding the panel or leaving the viewer keeps it.
@@ -99,13 +104,19 @@ export function NotesPanel({
   const draftId = useId();
 
   useEffect(() => {
-    if (!takeFocus()) return;
-    // Stacked under the viewer (narrower windows) the panel opens below the fold: bring the composer up. Beside the
-    // viewer it is already in view, and the page stays where it is, header and all.
-    const composer = composerRef.current;
-    if (composer && !fullyInView(composer)) composer.scrollIntoView({ block: 'nearest' });
-    draftRef.current?.focus({ preventScroll: true });
-  }, [takeFocus]);
+    if (!ask) return;
+    // A frame later: arriving from another screen, the shell first scrolls the new screen to the top and focuses it.
+    const frame = requestAnimationFrame(() => {
+      onAsked();
+      const note = ask === 'compose' ? null : document.getElementById(noteItemId(ask.note));
+      const target = ask === 'compose' ? composerRef.current : note;
+      // Stacked under the viewer (narrower windows) the panel opens below the fold: bring the composer or the note
+      // up. Beside the viewer the composer is already in view, and the page stays where it is, header and all.
+      if (target && !fullyInView(target)) target.scrollIntoView({ block: 'nearest' });
+      (ask === 'compose' ? draftRef.current : note)?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [ask, onAsked]);
 
   useEffect(() => {
     const el = editRef.current;
@@ -165,6 +176,16 @@ export function NotesPanel({
   const stopEditing = (noteId: string) => {
     document.getElementById(optionsId(noteId))?.focus();
     setEditing(null);
+  };
+
+  /**
+   * A note's "Page N". Stacked under the viewer (narrower windows) the page can be off screen above the notes, so the
+   * viewer comes into view from its top, where the page starts.
+   */
+  const goToPage = (p: number) => {
+    onGoToPage(p);
+    const stage = document.querySelector<HTMLElement>('.viewer__stage');
+    if (stage && !fullyInView(stage)) stage.closest('.viewer__panel')?.scrollIntoView({ block: 'start' });
   };
 
   const exportMd = () => {
@@ -324,8 +345,9 @@ export function NotesPanel({
           {list.map((n) => {
             const pin = pins.get(n.id);
             const isEditing = editing?.id === n.id;
+            // Focusable from script only: a note linked from Details or Search takes focus when it is brought into view.
             return (
-              <li key={n.id} className="viewer-notes__note">
+              <li key={n.id} id={noteItemId(n.id)} className="viewer-notes__note" tabIndex={-1}>
                 <div className="viewer-notes__meta">
                   {showPins && pin !== undefined && (
                     <span className="viewer-notes__pin">
@@ -334,7 +356,7 @@ export function NotesPanel({
                     </span>
                   )}
                   {n.page ? (
-                    <button type="button" className="viewer-notes__page" onClick={() => onGoToPage(n.page!)} aria-label={`Go to page ${n.page}`}>
+                    <button type="button" className="viewer-notes__page" onClick={() => goToPage(n.page!)} aria-label={`Go to page ${n.page}`}>
                       Page {n.page}
                     </button>
                   ) : (
