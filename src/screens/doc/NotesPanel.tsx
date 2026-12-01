@@ -49,9 +49,12 @@ function pageSelection(): string {
   return sel.toString();
 }
 
-/** True when all of `el` shows: inside the window and inside every box around it that clips (the page's scroller). */
+/** True when all of `el` shows: inside the window and inside every box around it that clips (the page's scroller).
+ *  Its scroll margin counts as part of it (a note's keeps room for its focus ring). */
 function fullyInView(el: HTMLElement): boolean {
-  const box = el.getBoundingClientRect();
+  const rect = el.getBoundingClientRect();
+  const style = getComputedStyle(el);
+  const box = { top: rect.top - (parseFloat(style.scrollMarginTop) || 0), bottom: rect.bottom + (parseFloat(style.scrollMarginBottom) || 0) };
   let top = 0;
   let bottom = window.innerHeight;
   for (let p = el.parentElement; p; p = p.parentElement) {

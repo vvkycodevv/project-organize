@@ -498,14 +498,20 @@
   flex: 1 1 0;
   min-height: 0;
   overflow-y: auto;
-  margin: 0 -6px;
-  padding: 0 6px;
+  /* A note linked from Details or Search takes focus. The padding keeps its ring (4px outside the note) inside this
+     scroller on every side; the negative margin keeps the notes where they were. */
+  margin: -6px -14px;
+  padding: 6px 14px;
 }
+/* The side padding (undone by the margin, so the text still lines up with the title) puts room between the focus
+   ring and the text; the scroll margin stops scrollIntoView() short of the scroller's edge, ring included. */
 .viewer-notes__note {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 14px 0;
+  padding: 14px 8px;
+  margin: 0 -8px;
+  scroll-margin-block: 6px;
   border-radius: var(--radius-md);
   background: var(--color-surface);
 }
