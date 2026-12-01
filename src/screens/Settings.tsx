@@ -25,6 +25,7 @@ export function Settings() {
   useCornerOwl('idle', 'Drop files on me');
   const settings = useStore((s) => s.settings);
   const modules = useStore((s) => s.modules);
+  const library = useStore((s) => s.libraryId);
   const folderCopy = useFolderCopy();
 
   return (
@@ -38,7 +39,8 @@ export function Settings() {
 
       <div className="settings__grid">
         <SemesterCard settings={settings} />
-        <ModulesCard modules={modules} />
+        {/* Another library (a sign-in or demo link in another tab) closes an open editor. */}
+        <ModulesCard key={library} modules={modules} />
         <StorageCard settings={settings} folderCopy={folderCopy} />
         <SortingCard settings={settings} folderCopy={folderCopy} />
         <OwlCard settings={settings} />
@@ -62,7 +64,11 @@ function Card({ title, className, children }: { title: string; className: string
 
 // ---------- Semester ----------
 
-/** A text field that saves on blur or Enter once it is valid; Escape restores the saved value. */
+/**
+ * A text field that saves on blur or Enter once it is valid; Escape restores the saved value.
+ * Until the student types, it shows the stored value as it changes (another tab may save it), and
+ * leaving it untouched saves nothing, so it never writes back a value it only displayed.
+ */
 function CommitField({
   label,
   value,
@@ -79,21 +85,20 @@ function CommitField({
   /** May return the toast text, when saving did more than save. */
   onSave: (v: string) => string | void;
 }) {
-  const [draft, setDraft] = useState(value);
+  /** What the student typed, or null while the field shows the stored value. */
+  const [edit, setEdit] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const focused = useRef(false);
-
-  useEffect(() => {
-    if (!focused.current) setDraft(value);
-  }, [value]);
+  const draft = edit ?? value;
 
   const commit = () => {
-    const v = draft.trim();
+    if (edit === null) return;
+    const v = edit.trim();
     const err = validate(v);
     setError(err);
     if (err) return;
     const next = normalize(v);
-    setDraft(next);
+    // Saved (or unchanged): the field shows the stored value again and follows it.
+    setEdit(null);
     if (next !== value) {
       const said = onSave(next);
       showToast({ text: said || `${label} saved` }, said ? 5000 : 2500);
@@ -110,24 +115,18 @@ function CommitField({
           invalid={!!error}
           aria-describedby={describedBy}
           autoComplete="off"
-          onFocus={() => {
-            focused.current = true;
-          }}
-          onBlur={() => {
-            focused.current = false;
-            commit();
-          }}
+          onBlur={commit}
           onChange={(e) => {
-            setDraft(e.target.value);
+            setEdit(e.target.value);
             if (error) setError(validate(e.target.value.trim()));
           }}
           onKeyDown={(e) => {
             if (e.key === 'Enter') {
               e.preventDefault();
               commit();
-            } else if (e.key === 'Escape' && (draft !== value || error)) {
+            } else if (e.key === 'Escape' && (edit !== null || error)) {
               e.preventDefault();
-              setDraft(value);
+              setEdit(null);
               setError(null);
             }
           }}
@@ -180,7 +179,11 @@ function SemesterCard({ settings }: { settings: AppSettings }) {
 // ---------- Modules ----------
 
 function ModulesCard({ modules }: { modules: Module[] }) {
-  const [editing, setEditing] = useState<string | null>(null);
+  /**
+   * The module being edited, by its place in the list: modules keep their order, so the editor stays
+   * with its module when another tab changes the code.
+   */
+  const [editing, setEditing] = useState<number | null>(null);
   const [adding, setAdding] = useState(false);
   /** Where focus goes after the editor closes: a module's Edit button or "+ Add module". */
   const returnFocus = useRef<string | null>(null);
@@ -206,17 +209,19 @@ function ModulesCard({ modules }: { modules: Module[] }) {
   return (
     <Card title="Modules" className="settings__card--modules">
       <ul className="settings__modules">
-        {modules.map((m) =>
-          editing === m.code ? (
+        {modules.map((m, i) =>
+          editing === i ? (
             <ModuleEditor
-              key={m.code}
+              // Keyed by place, not code: a code change from another tab keeps the editor and what was typed.
+              key={`editor-${i}`}
               initial={m}
               taken={codesExcept(m.code)}
               onCancel={() => close(m.code)}
-              onSave={(patch) => {
-                actions.updateModule(m.code, patch);
-                if (patch.code !== m.code && getUi().moduleFilter === m.code) setUi({ moduleFilter: patch.code });
-                close(patch.code);
+              onSave={(_, changed) => {
+                const code = changed.code ?? m.code;
+                if (Object.keys(changed).length) actions.updateModule(m.code, changed);
+                if (code !== m.code && getUi().moduleFilter === m.code) setUi({ moduleFilter: code });
+                close(code);
               }}
             />
           ) : (
@@ -243,7 +248,7 @@ function ModulesCard({ modules }: { modules: Module[] }) {
                 aria-label={`Edit ${m.name}`}
                 onClick={() => {
                   setAdding(false);
-                  setEditing(m.code);
+                  setEditing(i);
                 }}
               >
                 Edit
@@ -296,7 +301,10 @@ function firstFreeCode(taken: string[]): string {
   return `M${n}`;
 }
 
-/** Inline row editor for "Edit" and "+ Add module". */
+/**
+ * Inline row editor for "Edit" and "+ Add module". A field the student leaves alone shows the module as
+ * stored, so a change saved in another tab shows here, and Save only writes the fields changed here.
+ */
 function ModuleEditor({
   initial,
   taken,
@@ -307,12 +315,15 @@ function ModuleEditor({
   initial?: Module;
   taken: string[];
   usedColors?: string[];
-  onSave: (m: Module) => void;
+  /** The module as saved here, and the fields this editor changed (every field of a new module). */
+  onSave: (m: Module, changed: Partial<Module>) => void;
   onCancel: () => void;
 }) {
-  const [name, setName] = useState(initial?.name ?? '');
-  const [code, setCode] = useState(initial?.code ?? '');
-  const [color, setColor] = useState(() => initial?.color ?? nextModuleColor(usedColors));
+  const [edits, setEdits] = useState<{ name?: string; code?: string; color?: string }>({});
+  const [newColor] = useState(() => nextModuleColor(usedColors));
+  const name = edits.name ?? initial?.name ?? '';
+  const code = edits.code ?? initial?.code ?? '';
+  const color = edits.color ?? initial?.color ?? newColor;
   const [errors, setErrors] = useState<{ name?: string; code?: string }>({});
   const nameRef = useRef<HTMLInputElement>(null);
   const codeRef = useRef<HTMLInputElement>(null);
@@ -336,7 +347,11 @@ function ModuleEditor({
     setErrors(next);
     if (next.name) return nameRef.current?.focus();
     if (next.code) return codeRef.current?.focus();
-    onSave({ ...(initial ?? {}), name: n, code: c, color });
+    const changed: Partial<Module> = {};
+    if (n !== initial?.name) changed.name = n;
+    if (c !== initial?.code) changed.code = c;
+    if (color !== initial?.color) changed.color = color;
+    onSave({ ...(initial ?? {}), name: n, code: c, color }, changed);
   };
 
   const message = [errors.name, errors.code].filter(Boolean).join(' ');
@@ -361,7 +376,7 @@ function ModuleEditor({
           style={{ background: color }}
           aria-label="Change colour"
           title="Change colour"
-          onClick={() => setColor(cycleColor(color))}
+          onClick={() => setEdits((ed) => ({ ...ed, color: cycleColor(color) }))}
         />
         <Input
           ref={nameRef}
@@ -373,7 +388,7 @@ function ModuleEditor({
           aria-describedby={message ? msgId : undefined}
           autoComplete="off"
           onChange={(e) => {
-            setName(e.target.value);
+            setEdits((ed) => ({ ...ed, name: e.target.value }));
             if (errors.name) setErrors((er) => ({ ...er, name: e.target.value.trim() ? undefined : er.name }));
           }}
         />
@@ -389,13 +404,13 @@ function ModuleEditor({
           spellCheck={false}
           onChange={(e) => {
             const c = cleanCode(e.target.value);
-            setCode(c);
+            setEdits((ed) => ({ ...ed, code: c }));
             setErrors((er) => ({ ...er, code: duplicate(c) }));
           }}
         />
         <div className="settings__editor-actions">
           {initial && initial.code !== (code || suggestion) && (
-            <p className="settings__editor-note">Documents move to the new code.</p>
+            <p className="settings__editor-note">Documents move to the new code</p>
           )}
           <Button size="sm" variant="ghost" onClick={onCancel}>
             Cancel
@@ -422,17 +437,26 @@ function folderDocs(s: AppState) {
 }
 
 /** The summary toast of a folder copy. One sentence has no full stop; two or more end with one. */
-function folderCopySummary({ written, kept, failed }: { written: number; kept: number; failed: number }, folder: string, noun: string) {
+function folderCopySummary(
+  { written, moved, kept, failed }: { written: number; moved: number; kept: number; failed: number },
+  folder: string,
+  noun: string,
+) {
   const total = written + failed;
-  // Files the folder already had (the same folder chosen again) are taken over, not copied twice.
-  const was = kept === 1 ? 'was' : 'were';
+  // Files the folder already had are taken over, not copied twice.
+  const was = (n: number) => (n === 1 ? 'was' : 'were');
+  // A folder chosen again: files of documents renamed or re-dated since it was left are moved, not copied.
   const sentences: string[] = [];
   if (total) {
     sentences.push(failed ? `${written} of ${plural(total, noun)} copied to ${folder}` : `${plural(written, noun)} copied to ${folder}`);
     if (failed) sentences.push(`${failed === 1 ? "One couldn't" : `${failed} couldn't`} be written`);
-    if (kept) sentences.push(`${kept} ${was} already there`);
+    if (moved) sentences.push(`${moved} ${was(moved)} brought up to date`);
+    if (kept) sentences.push(`${kept} ${was(kept)} already there`);
+  } else if (moved) {
+    sentences.push(`${plural(moved, noun)} brought up to date in ${folder}`);
+    if (kept) sentences.push(`${kept} ${was(kept)} already there`);
   } else if (kept) {
-    sentences.push(`${plural(kept, noun)} ${was} already in ${folder}`);
+    sentences.push(`${plural(kept, noun)} ${was(kept)} already in ${folder}`);
   }
   return sentences.join('. ') + (sentences.length > 1 ? '.' : '');
 }
@@ -525,6 +549,8 @@ function StorageCard({ settings, folderCopy }: { settings: AppSettings; folderCo
   };
 
   const choose = async () => {
+    // Not disabled while the picker is open: a disabled button would drop keyboard focus to the page.
+    if (busy) return;
     setError(null);
     setBusy(true);
     try {
@@ -550,7 +576,7 @@ function StorageCard({ settings, folderCopy }: { settings: AppSettings; folderCo
           <div className="settings__library">
             <Input ref={locationInput} id={id} value={settings.libraryLabel} readOnly aria-describedby={describedBy} />
             {librarySupported && (
-              <Button ref={chooseButton} onClick={choose} disabled={busy}>
+              <Button ref={chooseButton} onClick={() => void choose()} aria-disabled={busy || undefined}>
                 {connected ? 'Change folder…' : 'Choose folder…'}
               </Button>
             )}

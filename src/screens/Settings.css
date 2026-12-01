@@ -227,6 +227,10 @@
   justify-content: flex-end;
   gap: 8px;
 }
+/* Cancel: muted alone is 4.1:1 on the raised editor surface in the dark theme (see the note below) */
+.settings__module--editing .btn--ghost {
+  color: color-mix(in srgb, var(--color-text-muted) 75%, var(--color-text));
+}
 .settings__editor-note {
   margin-right: auto;
   font-size: 12px;

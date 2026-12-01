@@ -20,7 +20,7 @@
     filter 120ms var(--ease-out),
     transform 120ms var(--ease-out);
 }
-.btn:active:not(:disabled) {
+.btn:active:not(:disabled, [aria-disabled='true']) {
   transform: translateY(1px);
 }
 .btn:disabled,
@@ -42,7 +42,7 @@
   border-color: var(--color-border-strong);
   color: var(--color-text);
 }
-.btn--secondary:hover:not(:disabled) {
+.btn--secondary:hover:not(:disabled, [aria-disabled='true']) {
   background: #4d443a;
   border-color: #73685a;
 }
@@ -62,7 +62,8 @@
   color: var(--color-text-muted);
 }
 .btn--danger:hover:not(:disabled) {
-  color: var(--danger);
+  /* --danger is 4.2:1 on the hover tint; the error-text tone stays above 4.5:1 */
+  color: var(--danger-text);
   background: rgba(224, 138, 122, 0.08);
 }
 

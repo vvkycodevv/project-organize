@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { Link, NavLink, useNavigate } from 'react-router';
+import { Link, NavLink, useLocation, useNavigate } from 'react-router';
 import logoMark from '../assets/icons/logo-mark.svg';
 import searchIcon from '../assets/icons/search.svg';
 import settingsIcon from '../assets/icons/settings.svg';
@@ -102,6 +102,7 @@ function breakableEmail(email: string): ReactNode[] {
 /** Avatar with the account menu: who is signed in (in full, also in the button's name), Settings, Sign out. */
 function AccountMenu({ name }: { name: string }) {
   const navigate = useNavigate();
+  const { pathname, search, hash } = useLocation();
   const email = useStore((s) => s.account?.email ?? '');
   const short = initials(name);
   return (
@@ -122,7 +123,8 @@ function AccountMenu({ name }: { name: string }) {
         { value: 'signout', label: 'Sign out' },
       ]}
       onSelect={(v) => {
-        if (v === 'settings') navigate('/settings');
+        // Like the gear link: on Settings already, no second history entry (Back would stay on Settings).
+        if (v === 'settings') navigate('/settings', { replace: pathname + search + hash === '/settings' });
         if (v === 'signout') {
           // Same render for the sign-out and the route change, so no blank frame in between.
           signOut();

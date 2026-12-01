@@ -148,14 +148,19 @@ function isAccount(a: unknown): a is Account {
 
 /**
  * Saved JSON to state, as stored (the "· new" flags included). Anything else under the key reads as no library,
- * and a module, document or note that cannot be read is left out.
+ * and a module, document or note that cannot be read is left out. The account only counts with a session.
  */
-function parse(raw: string | null): AppState {
+function parse(raw: string | null, session = hasSession()): AppState {
+  return read(raw, session).state;
+}
+
+/** parse(), and whether the stored library has an account that was left out for want of a session. */
+function read(raw: string | null, session: boolean): { state: AppState; withoutSession: boolean } {
   try {
-    if (!raw) return emptyState();
+    if (!raw) return { state: emptyState(), withoutSession: false };
     const parsed: unknown = JSON.parse(raw);
     if (!isObject(parsed) || parsed.version !== 1 || !Array.isArray(parsed.docs) || !Array.isArray(parsed.modules)) {
-      return emptyState();
+      return { state: emptyState(), withoutSession: false };
     }
     // `writes` was an earlier form of `seen`: drop it.
     const { writes, ...rest } = parsed;
@@ -171,16 +176,16 @@ function parse(raw: string | null): AppState {
       // Libraries saved before ids existed get the same fixed id in every tab.
       libraryId: saved ? (rest.libraryId as string) : 'lib_saved',
       onboarded: rest.onboarded === true,
-      account: hasSession() && isAccount(rest.account) ? rest.account : undefined,
+      account: session && isAccount(rest.account) ? rest.account : undefined,
       settings,
       modules: parsed.modules.map(readModule).filter((m) => m !== null),
       docs: parsed.docs.map(readDoc).filter((d) => d !== null),
     };
     if (seen) state.seen = seen;
     else delete state.seen;
-    return state;
+    return { state, withoutSession: !session && isAccount(rest.account) };
   } catch {
-    return emptyState();
+    return { state: emptyState(), withoutSession: false };
   }
 }
 
@@ -262,16 +267,38 @@ function libraryChanged(prev: AppState, next: AppState) {
 }
 
 /**
- * Adopt what is stored now if another tab changed it since this tab last wrote or read it.
+ * A sign-in in another tab sets the session cookie and saves the library with its account, and the two can
+ * reach this tab in either order. Set while the stored account was left out because the cookie had not
+ * arrived yet: that library is read again once the cookie is there.
+ */
+let awaitingSession = false;
+let sessionTimer: ReturnType<typeof setTimeout> | undefined;
+
+/** Look for the cookie again a little later, a few times, while a stored account waits for it. */
+function waitForSession(delay = 300) {
+  clearTimeout(sessionTimer);
+  sessionTimer = setTimeout(() => {
+    if (syncFromStorage()) notify();
+    else if (awaitingSession && delay < 5000) waitForSession(delay * 3);
+  }, delay);
+}
+
+/**
+ * Adopt what is stored now if another tab changed it since this tab last wrote or read it, or if the
+ * session it was waiting for has arrived. An unchanged value is not read again.
  * Reads the current value, not a storage event's snapshot, which can be older when two tabs write at once.
  * The "· new" highlights are this tab's own: they are kept, and another tab's are not taken over.
  */
 function syncFromStorage(): boolean {
   const raw = readStored();
-  if (raw === lastRaw || raw === null) return false;
+  if (raw === null) return false;
+  const session = hasSession();
+  if (raw === lastRaw && !(awaitingSession && session)) return false;
   lastRaw = raw;
   const prev = state;
-  const next = parse(raw);
+  const { state: next, withoutSession } = read(raw, session);
+  awaitingSession = withoutSession;
+  if (withoutSession) waitForSession();
   // Another tab started a new library (a sign-in): nothing from the previous one carries over.
   const sameLibrary = next.libraryId === state.libraryId;
   const mine = new Set(sameLibrary ? state.docs.filter((d) => d.isNew).map((d) => d.id) : []);
@@ -291,10 +318,19 @@ function syncFromStorage(): boolean {
 }
 
 // Another tab changed the library: adopt it, so this tab never writes an older copy back over it.
+// A tab that is looked at again (or comes back from the back-forward cache) also catches up on what it missed.
 if (typeof window !== 'undefined') {
+  const catchUp = () => {
+    if (syncFromStorage()) notify();
+  };
   window.addEventListener('storage', (e) => {
     if (e.key !== STORAGE_KEY || e.storageArea !== localStorage) return;
-    if (syncFromStorage()) notify();
+    catchUp();
+  });
+  window.addEventListener('focus', catchUp);
+  window.addEventListener('pageshow', catchUp);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') catchUp();
   });
 }
 
