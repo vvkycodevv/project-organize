@@ -392,10 +392,9 @@
   justify-content: center;
   gap: 10px;
 }
+/* The frame keeps its 440px at every width: lower, the axis rises and this week's full upper stack
+   (three tiles) would cover the end of the Today pill. */
 @media (max-width: 1100px) {
-  .tl__scroll {
-    min-height: 400px;
-  }
   .tl__col-label {
     font-size: 11px;
   }

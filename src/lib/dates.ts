@@ -103,6 +103,26 @@ export function semesterWeek(iso: string, semesterStart: string): number {
   return Math.floor(daysBetween(start, iso) / 7) + 1;
 }
 
+/**
+ * The semester week holding most of these dates (ties go to the latest), so a "View" after filing opens the
+ * Timeline on the files just filed. Null without a semester start, or when none of them falls inside the semester.
+ */
+export function weekOfMost(docs: readonly { date: string }[], semesterStart: string, semesterWeeks: number): number | null {
+  if (!semesterStart) return null;
+  const weeks = semesterWeeks || 14;
+  const count = new Map<number, number>();
+  for (const d of docs) {
+    const w = semesterWeek(d.date, semesterStart);
+    if (w >= 1 && w <= weeks) count.set(w, (count.get(w) ?? 0) + 1);
+  }
+  let best: number | null = null;
+  for (const [w, n] of count) {
+    const top = best === null ? 0 : count.get(best)!;
+    if (n > top || (n === top && w > best!)) best = w;
+  }
+  return best;
+}
+
 export function weekStart(week: number, semesterStart: string): string {
   return addDays(mondayOf(semesterStart), (week - 1) * 7);
 }

@@ -178,13 +178,13 @@ function SortRow({ job, state }: { job: SortJob; state: AppState }) {
       <span className="drop-page__name" title={job.fileName}>
         {job.fileName}
       </span>
+      {/* A progress bar only while the file is read. Afterwards the status says what happened, and a finished
+          bar's 100 would end up in the name of the row's link. */}
       <span
         className="drop-page__progress"
-        role="progressbar"
-        aria-label={`${job.fileName} progress`}
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-valuenow={pct}
+        {...(now === 'reading'
+          ? { role: 'progressbar', 'aria-label': `${job.fileName} progress`, 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': pct }
+          : { 'aria-hidden': true })}
       >
         <span className="drop-page__fill" style={{ '--p': `${pct}%`, background: color } as CSSProperties} />
       </span>

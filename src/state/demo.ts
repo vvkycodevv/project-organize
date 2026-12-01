@@ -147,15 +147,21 @@ function fileNameFor(r: Row): string {
 /** The five documents Figma shows under "Recently added", newest first. */
 const RECENT = ['Week 9 Detailed Screens Brief', 'Lecture 8 Recursion', 'Exercise Sheet 7', 'Interview Notes', 'Cost Accounting Basics'];
 
-function addedAtFor(title: string, date: string, i: number): number {
+/**
+ * When a demo file was added: on the day it was dropped, so Recently added agrees with This week and with
+ * "Dropped" in Details. Within a day the Figma "Recently added" titles are the latest (in the Figma order,
+ * around 20:00); the others were added that morning, in list order. The unsorted demo files come in between.
+ */
+function addedAtFor(title: string, droppedAt: string, i: number): number {
+  const day = new Date(`${droppedAt}T08:00:00`).getTime();
   const r = RECENT.indexOf(title);
-  if (r >= 0) return new Date(`${DEMO_TODAY}T08:00:00`).getTime() - (r + 1) * 3_600_000 * 10;
-  return new Date(`${date}T07:00:00`).getTime() - 20 * 86_400_000 + i;
+  return r >= 0 ? day + 12 * 3_600_000 - r * 60_000 : day + i * 1000;
 }
 
 function demoDocs(): Doc[] {
   return ROWS.map((r, i) => {
     const [module, title, kind, date, pages = 4] = r;
+    const droppedAt = date;
     return {
       id: `demo_${i}`,
       title,
@@ -165,8 +171,8 @@ function demoDocs(): Doc[] {
       fileName: fileNameFor(r),
       size: Math.round((kind === 'MD' ? 0.004 : kind === 'DOCX' ? 0.08 : 0.15) * pages * 1024 * 1024 * (kind === 'PPTX' ? 1.6 : 1)),
       pages,
-      droppedAt: date,
-      addedAt: addedAtFor(title, date, i),
+      droppedAt,
+      addedAt: addedAtFor(title, droppedAt, i),
       lastOpenedAt: title === 'Week 8 Basic Screens Brief' ? '2026-11-09' : undefined,
       confirmed: true,
       guesses: [{ code: module, score: 0.9 }],
