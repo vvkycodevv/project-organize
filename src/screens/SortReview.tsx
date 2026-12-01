@@ -5,13 +5,14 @@ import { Input } from '../components/Input';
 import { ModuleChip } from '../components/ModuleChip';
 import { ModuleSelect } from '../components/ModuleSelect';
 import { Owl } from '../components/Owl/Owl';
-import { DATE_FORMAT_HINT, fmtDate, parseDisplayDate, plural, readDate } from '../lib/dates';
+import { DATE_FORMAT_HINT, fmtDate, parseDisplayDate, plural, readDate, weekOfMost } from '../lib/dates';
 import { writeToLibrary } from '../lib/library';
 import { kindLabel, plainMarkdownLine } from '../lib/sorter';
 import { reasonForDate } from './doc/reason';
 import { useSorting, type SortJob } from '../state/sorting';
 import { actions, findModule, moduleColor, suggestedDocs, unsortedDocs, useAppState, DEFAULT_SETTINGS } from '../state/store';
 import { owlNotSure, showToast, useCornerOwl } from '../state/ui';
+import { revealFiled } from '../app/dropFlow';
 import type { AppState, Doc, Module, ModuleGuess } from '../state/types';
 import './SortReview.css';
 
@@ -188,6 +189,7 @@ export function SortReview() {
     }
     moveOnFrom([doc.id]);
     store(doc, values);
+    revealFiled([values.module]);
     forget([doc.id]);
     showToast({ text: `Filed to ${values.module} > ${fmtDate(values.date)} > ${values.title}`, actionLabel: 'View', actionTo: `/doc/${doc.id}` });
   };
@@ -225,12 +227,19 @@ export function SortReview() {
       const values = resolve(doc)!;
       patches[doc.id] = values.module !== doc.module ? { ...values, reason: '' } : { ...values, reason: reasonForDate(doc, values.date) };
     }
+    // "View" opens the Timeline on the week of the values just filed (dates edited in the rows count).
+    const week = weekOfMost(
+      filed.map((doc) => resolve(doc)!),
+      state.settings.semesterStart,
+      state.settings.semesterWeeks,
+    );
     actions.confirmAll(patches);
     for (const doc of filed) {
       const values = resolve(doc)!;
       if (!doc.module) actions.updateDoc(doc.id, { ...values, confirmed: true, isNew: true, reason: '' });
       void writeToLibrary({ ...doc, ...values, confirmed: true });
     }
+    revealFiled(filed.map((doc) => resolve(doc)!.module));
     forget(filed.map((d) => d.id));
     if (waiting.length) {
       for (const { doc } of waiting) touch(doc.id);
@@ -238,7 +247,7 @@ export function SortReview() {
       showToast({ text: filed.length ? `${plural(filed.length, 'file')} filed · ${need}` : need });
       showMissing(waiting[0].doc, draftOf(waiting[0].doc));
     } else if (filed.length) {
-      showToast({ text: `${plural(filed.length, 'file')} filed`, actionLabel: 'View', actionTo: '/timeline' });
+      showToast({ text: `${plural(filed.length, 'file')} filed`, actionLabel: 'View', actionTo: '/timeline', ...(week ? { actionState: { week } } : {}) });
     }
   };
 
@@ -454,6 +463,15 @@ function ReviewRow({ doc, draft, modules, selected, previewed, unsorted, suggest
 /** Filing Preview (66:2481): Module > Date > Title for every row, as it will land in the library. */
 function FilingPreview({ state, docs, draftOf }: { state: AppState; docs: Doc[]; draftOf: (d: Doc) => Draft }) {
   const libraryFolder = state.settings.libraryLabel !== DEFAULT_SETTINGS.libraryLabel ? state.settings.libraryLabel : null;
+  // Only real files are saved in the folder. Demo documents have no file, so they are never written there.
+  const withFile = docs.filter((d) => d.hasFile).length;
+  const where = !libraryFolder
+    ? ', kept in this browser'
+    : !withFile
+      ? ', kept in this browser (demo documents have no file)'
+      : withFile < docs.length
+        ? `, also saved in ${libraryFolder}, except demo documents`
+        : `, also saved in ${libraryFolder}`;
   return (
     <section className="sort-review__filing" aria-labelledby="sort-review-filing">
       <div className="sort-review__filing-head">
@@ -462,7 +480,7 @@ function FilingPreview({ state, docs, draftOf }: { state: AppState; docs: Doc[];
         </h2>
         <p className="sort-review__filing-sub">
           Module {'>'} Date {'>'} Title
-          {libraryFolder ? `, also saved in ${libraryFolder}` : ', kept in this browser'}
+          {where}
         </p>
       </div>
       <ul className="sort-review__paths">
@@ -526,6 +544,8 @@ function FilePreview({
   const own = !!draftModule && draftModule !== top?.code;
   const confirm = own || (!!doc.module && (!top || draftModule === top.code));
   const confirmLabel = doc.module ? 'Confirm' : 'Save';
+  // Once the row has a module (the owl's guess or one the student picked), the student picks another one.
+  const another = !!top || !!draftModule;
   const firstText = doc.kind === 'MD' && doc.firstText ? plainMarkdownLine(doc.firstText) : doc.firstText;
   return (
     <aside className="sort-review__preview" aria-label={`Preview of ${doc.fileName}`}>
@@ -580,8 +600,8 @@ function FilePreview({
             </Button>
           )
         )}
-        <Button variant="secondary" onClick={onPick} aria-label={top ? `Pick another module for ${doc.fileName}` : `Pick a module for ${doc.fileName}`}>
-          {top ? 'Pick another' : 'Pick a module'}
+        <Button variant="secondary" onClick={onPick} aria-label={another ? `Pick another module for ${doc.fileName}` : `Pick a module for ${doc.fileName}`}>
+          {another ? 'Pick another' : 'Pick a module'}
         </Button>
       </div>
     </aside>

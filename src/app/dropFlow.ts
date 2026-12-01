@@ -8,9 +8,8 @@
 import { isCurrent, libraryToken, sortFiles, type BatchResult, type LibraryToken, type SortJob } from '../state/sorting';
 import { getUi, overrideOwl, owlNotSure, setUi, showToast, type Toast } from '../state/ui';
 import { getState } from '../state/store';
-import type { Doc } from '../state/types';
 import { kindFromName } from '../lib/extract';
-import { plural, semesterWeek } from '../lib/dates';
+import { plural, weekOfMost } from '../lib/dates';
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -33,29 +32,17 @@ function skips(errors: SortJob[]) {
   return { notStored, unread, noRoom: notStored.length > 0 && notStored.every((j) => j.storage === 'full') };
 }
 
+/**
+ * Files just filed are what the Timeline shows next (a toast's View opens their week, and a drop selects
+ * the week of its new files), so a module filter that would hide any of them goes back to all modules.
+ */
+export function revealFiled(modules: (string | null)[]) {
+  const filter = getUi().moduleFilter;
+  if (filter !== 'all' && modules.some((m) => m && m !== filter)) setUi({ moduleFilter: 'all' });
+}
+
 /** One file by its name, more by their count. */
 const named = (jobs: SortJob[]) => (jobs.length === 1 ? jobs[0].fileName : plural(jobs.length, 'file'));
-
-/**
- * The semester week holding most of the files just filed (ties go to the latest), so "View" opens the
- * Timeline on them. Null when none of them falls inside the semester.
- */
-function weekOfMost(docs: Doc[]): number | null {
-  const { semesterStart, semesterWeeks } = getState().settings;
-  if (!semesterStart) return null;
-  const weeks = semesterWeeks || 14;
-  const count = new Map<number, number>();
-  for (const d of docs) {
-    const w = semesterWeek(d.date, semesterStart);
-    if (w >= 1 && w <= weeks) count.set(w, (count.get(w) ?? 0) + 1);
-  }
-  let best: number | null = null;
-  for (const [w, n] of count) {
-    const top = best === null ? 0 : count.get(best)!;
-    if (n > top || (n === top && w > best!)) best = w;
-  }
-  return best;
-}
 
 export function summarise(r: BatchResult): Required<Pick<Toast, 'text' | 'actionLabel' | 'actionTo'>> & Pick<Toast, 'actionState'> {
   const toFolder = getState().settings.unplaceable === 'folder';
@@ -91,7 +78,8 @@ export function summarise(r: BatchResult): Required<Pick<Toast, 'text' | 'action
   if (r.review.length && !toFolder) return { text, actionLabel: 'Review', actionTo: '/review' };
   if (r.errors.length) return { text, actionLabel: 'Details', actionTo: '/drop' };
   if (r.review.length && !r.sorted.length) return { text, actionLabel: 'Review', actionTo: '/review' };
-  const week = weekOfMost(r.sorted);
+  const { semesterStart, semesterWeeks } = getState().settings;
+  const week = weekOfMost(r.sorted, semesterStart, semesterWeeks);
   return { text, actionLabel: 'View', actionTo: '/timeline', ...(week ? { actionState: { week } } : {}) };
 }
 
@@ -144,6 +132,7 @@ export async function eatFiles(files: File[]) {
   busy = false;
 
   const result = last!;
+  revealFiled(result.sorted.map((d) => d.module));
   const said = summarise(result);
   // Dropped on the viewer of the document it would open: that page already shows it, so no Open.
   const here = window.location.hash.replace(/^#/, '').split('?')[0];

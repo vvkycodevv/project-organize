@@ -214,6 +214,13 @@
 .module-view__bar--now {
   background: var(--c);
 }
+/* Weeks after this one (files dated ahead, or every week before the semester starts): a lighter tint inside
+   an outline in the same neutral step, so the bar still stands out at 3:1 but reads as not here yet. */
+.module-view__bar--later {
+  border: 1.5px solid color-mix(in srgb, var(--color-text-muted) 75%, var(--color-surface));
+  border-bottom: 0;
+  background: color-mix(in srgb, var(--color-text-muted) 22%, var(--color-surface));
+}
 .module-view__bar--empty {
   height: 2px;
   border-radius: 0;

@@ -287,9 +287,8 @@ function About({
   const [allNotes, setAllNotes] = useState(false);
   const notesRef = useRef<HTMLUListElement>(null);
   // Semester weeks only: files dated before week 1 or after the last week are not in any of them.
-  const weeksWithFiles = start
-    ? new Set(docs.map((d) => semesterWeek(d.date, start)).filter((w) => w >= 1 && w <= settings.semesterWeeks)).size
-    : new Set(docs.map((d) => mondayOf(d.date))).size;
+  // Files per week draws every one of these weeks, so the count and the chart agree.
+  const weeksWithFiles = start ? termWeeks(docs, settings).size : new Set(docs.map((d) => mondayOf(d.date))).size;
   const notes = docs.reduce((n, d) => n + d.notes.length, 0);
 
   const kindCounts = KINDS.map((k) => ({ kind: k, n: docs.filter((d) => d.kind === k).length }));
@@ -390,11 +389,20 @@ function Stat({ value, label }: { value: number; label: string }) {
   );
 }
 
-/** Files per week (66:2521): W1 up to this week; empty weeks keep a thin baseline. */
+/** The semester weeks that hold files of this module (dates before week 1 or after the last week are in none). */
+function termWeeks(docs: Doc[], settings: Settings): Set<number> {
+  const start = settings.semesterStart;
+  return new Set(docs.map((d) => semesterWeek(d.date, start)).filter((w) => w >= 1 && w <= settings.semesterWeeks));
+}
+
+/**
+ * Files per week (66:2521): W1 up to this week, or on to the last week with files when some are dated later
+ * (the same weeks "weeks with files" counts). Empty weeks keep a thin baseline; later weeks are outlined.
+ */
 function FilesPerWeek({ docs, color, settings, today }: { docs: Doc[]; color: string; settings: Settings; today: string }) {
   const start = settings.semesterStart;
   const current = semesterWeek(today, start);
-  const last = Math.min(Math.max(current, 1), settings.semesterWeeks);
+  const last = Math.min(settings.semesterWeeks, Math.max(current, 1, ...termWeeks(docs, settings)));
   const weeks = Array.from({ length: last }, (_, i) => i + 1);
   const counts = weeks.map((w) => docs.filter((d) => semesterWeek(d.date, start) === w).length);
   const max = Math.max(0, ...counts);
@@ -437,7 +445,7 @@ function FilesPerWeek({ docs, color, settings, today }: { docs: Doc[]; color: st
           return n ? (
             <span
               key={w}
-              className={`module-view__bar${w === current ? ' module-view__bar--now' : ''}`}
+              className={`module-view__bar${w === current ? ' module-view__bar--now' : w > current ? ' module-view__bar--later' : ''}`}
               style={{ height: `${Math.max(6, (n / max) * 60)}px`, ...(w === current ? { '--c': color } : {}) } as CSSProperties}
               title={`W${w}: ${plural(n, 'file')}`}
             />

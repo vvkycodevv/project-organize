@@ -3,14 +3,14 @@ import { Link } from 'react-router';
 import { ButtonLink } from '../components/Button';
 import { DropZone } from '../components/DropZone';
 import { fmtDate, plural } from '../lib/dates';
-import { setPageDropHandler } from '../app/dropFlow';
+import { revealFiled, setPageDropHandler } from '../app/dropFlow';
 import { isCurrent, jobNow, listSummary, sortFiles, useSorting, type SortJob } from '../state/sorting';
 import { docById, findModule, moduleColor, suggestedDocs, unsortedDocs, useAppState } from '../state/store';
 import { owlNotSure, useCornerOwl } from '../state/ui';
 import type { AppState } from '../state/types';
 import './DropPage.css';
 
-const drop = (files: File[]) => void sortFiles(files);
+const drop = (files: File[]) => void sortFiles(files).then((r) => revealFiled(r.sorted.map((d) => d.module)));
 
 /**
  * The rows to list. The sorting store keeps only the files still being read when a new batch starts, so a
@@ -178,13 +178,13 @@ function SortRow({ job, state }: { job: SortJob; state: AppState }) {
       <span className="drop-page__name" title={job.fileName}>
         {job.fileName}
       </span>
+      {/* A progress bar only while the file is read. Afterwards the status says what happened, and a finished
+          bar's 100 would end up in the name of the row's link. */}
       <span
         className="drop-page__progress"
-        role="progressbar"
-        aria-label={`${job.fileName} progress`}
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-valuenow={pct}
+        {...(now === 'reading'
+          ? { role: 'progressbar', 'aria-label': `${job.fileName} progress`, 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': pct }
+          : { 'aria-hidden': true })}
       >
         <span className="drop-page__fill" style={{ '--p': `${pct}%`, background: color } as CSSProperties} />
       </span>
