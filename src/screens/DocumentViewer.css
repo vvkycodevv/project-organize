@@ -360,12 +360,15 @@
   gap: 12px;
   flex-shrink: 0;
   padding: 14px;
-  border: 1.5px solid var(--color-border-strong);
+  border: 1.5px solid var(--color-field-border);
   border-radius: var(--radius-md);
   cursor: text;
   transition:
     border-color 120ms var(--ease-out),
     box-shadow 120ms var(--ease-out);
+}
+.viewer-notes__composer:hover {
+  border-color: var(--color-field-border-hover);
 }
 .viewer-notes__composer:focus-within {
   border-color: var(--color-primary-border);
@@ -459,9 +462,12 @@
   height: 30px;
   padding: 0 10px;
   background: var(--color-bg);
-  border: 1px solid var(--color-border-strong);
+  border: 1px solid var(--color-field-border);
   border-radius: var(--radius-sm);
   font-size: 13px;
+}
+.viewer-notes__quote-input:hover {
+  border-color: var(--color-field-border-hover);
 }
 .viewer-notes__quote-input:focus-visible {
   border-color: var(--color-primary-border);
@@ -718,7 +724,12 @@ button.viewer-notes__page:hover {
     flex: 0 0 auto;
     min-height: 420px;
   }
-  /* Stacked under the viewer the panel grows with its content, so the empty state takes the room it needs. */
+  /* Stacked under the viewer the panel grows with its content and the page scrolls: the notes and the empty state
+     take the room they need (the notes' own scroller is only for the panel beside the viewer). */
+  .viewer-notes__list {
+    flex: 1 0 auto;
+    overflow: visible;
+  }
   .viewer-notes__empty {
     flex: 1 0 auto;
     padding-bottom: 8px;

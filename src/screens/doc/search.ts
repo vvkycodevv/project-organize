@@ -24,6 +24,8 @@ export interface SearchMatch {
   page: number | null;
   label: string;
   snippet: string;
+  /** The note a note hit is in (the viewer scrolls to it). */
+  noteId?: string;
 }
 
 export interface SearchResult {
@@ -345,6 +347,7 @@ export function searchDocs(docs: Doc[], modules: Module[], texts: Map<string, st
       page: x.n.page,
       label: x.n.page ? `Note on page ${x.n.page}` : 'Note',
       snippet: snippetAround(x.t, ws),
+      noteId: x.n.id,
     });
 
     const matches: SearchMatch[] = [];

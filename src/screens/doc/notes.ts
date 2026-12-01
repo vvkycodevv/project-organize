@@ -44,6 +44,24 @@ export function pageAnnotations(doc: Doc, page: number, pins: Map<string, number
   return { highlights: [...highlights], markers };
 }
 
+/**
+ * What the notes panel does once it opens: put the cursor in the composer ("Take notes") or bring one
+ * note into view (a note linked from Details or Search). Deep links, Back and Forward only open it.
+ */
+export type NotesAsk = 'compose' | { note: string };
+
+/** Route state of a link that opens the notes panel (`/doc/:id?panel=notes`) and asks it for one of the above. */
+export type NotesLinkState = { takeNotes?: true; showNote?: string };
+
+export function notesAskFrom(state: unknown): NotesAsk | null {
+  const s = (state ?? null) as NotesLinkState | null;
+  if (typeof s?.showNote === 'string') return { note: s.showNote };
+  return s?.takeNotes ? 'compose' : null;
+}
+
+/** The id of a note's item in the notes panel. */
+export const noteItemId = (noteId: string) => `note-${noteId}`;
+
 /** The most recent note (by date, then the one added last). */
 export function latestNote(doc: Doc): Note | undefined {
   let best: Note | undefined;

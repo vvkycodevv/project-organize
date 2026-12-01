@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Link, useParams, useSearchParams } from 'react-router';
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 import minusIcon from '../assets/icons/minus.svg';
 import plusIcon from '../assets/icons/plus.svg';
 import { Button, ButtonLink } from '../components/Button';
@@ -14,7 +14,7 @@ import type { Doc } from '../state/types';
 import { showToast, useCornerOwl } from '../state/ui';
 import { hasDraft } from './doc/drafts';
 import { NotesPanel } from './doc/NotesPanel';
-import { pageAnnotations, pinNumbers } from './doc/notes';
+import { notesAskFrom, pageAnnotations, pinNumbers, type NotesAsk } from './doc/notes';
 import { DocNotFound, useDocScreen } from './doc/shared';
 import { useBack } from './doc/useBack';
 import './DocumentViewer.css';
@@ -71,19 +71,25 @@ function ViewerBody({ doc, color }: { doc: Doc; color: string }) {
     [pages, setParams],
   );
 
-  // Opening the panel with "Take notes" brings the composer into view and puts the cursor in it (below the
-  // fold on stacked layouts). Deep links, Back and Forward open it without moving the page or focus.
-  const focusComposer = useRef(false);
-  const takeComposerFocus = useCallback(() => {
-    const wanted = focusComposer.current;
-    focusComposer.current = false;
-    return wanted;
-  }, []);
+  // "Take notes" (here or in Details) brings the composer into view and puts the cursor in it, and a note linked
+  // from Details or Search is brought into view (below the fold on stacked layouts). Deep links typed by hand,
+  // Back and Forward open the panel without moving the page or focus.
+  const location = useLocation();
+  const navigate = useNavigate();
+  const [notesAsk, setNotesAsk] = useState<NotesAsk | null>(() => notesAskFrom(location.state));
+  const clearNotesAsk = useCallback(() => setNotesAsk(null), []);
+  // A link asks through the history entry's state: drop it from the entry once read, so coming back to this
+  // entry later (Back, Forward, saving Details opened from here) does not move the page or focus again.
+  const askedByLink = notesAskFrom(location.state) !== null;
+  const { pathname, search, hash } = location;
+  useEffect(() => {
+    if (askedByLink) navigate({ pathname, search, hash }, { replace: true, state: null });
+  }, [askedByLink, navigate, pathname, search, hash]);
 
   const toggleNotes = () => {
     // The draft stays (drafts.ts); say so, so closing the panel never looks like it threw text away.
     if (notesOpen && hasDraft(doc.id)) showToast({ text: 'Draft kept for next time' }, 4000);
-    focusComposer.current = !notesOpen;
+    setNotesAsk(notesOpen ? null : 'compose');
     setParams(
       (prev) => {
         const next = new URLSearchParams(prev);
@@ -328,7 +334,7 @@ function ViewerBody({ doc, color }: { doc: Doc; color: string }) {
 
         {/* Numbered pins match the markers drawn on demo pages; real files have no markers to point to. */}
         {notesOpen && (
-          <NotesPanel doc={doc} page={page} pins={pins} showPins={!doc.hasFile} onGoToPage={setPage} takeFocus={takeComposerFocus} />
+          <NotesPanel doc={doc} page={page} pins={pins} showPins={!doc.hasFile} onGoToPage={setPage} ask={notesAsk} onAsked={clearNotesAsk} />
         )}
       </div>
 

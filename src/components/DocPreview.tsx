@@ -6,40 +6,49 @@ import { openPdf, pdfjs } from '../lib/pdf';
 import { PaperPage } from './PaperPage';
 import './DocPreview.css';
 
-/** Opened PDFs (most recently used last, at most MAX_PDFS) and page texts per document id. */
+/**
+ * Opened PDFs (most recently used last, at most MAX_PDFS) and page texts per document id, each with the
+ * fileAt it was read for. A file stored again (dropped again, in this tab or another) has a newer fileAt,
+ * so it is read again. A read that found nothing is not kept: the next draw looks in storage again.
+ */
+type Cached<T> = { at: number; p: Promise<T | null> };
 const MAX_PDFS = 4;
-const pdfCache = new Map<string, Promise<PDFDocumentProxy | null>>();
-const textCache = new Map<string, Promise<string[] | null>>();
+const pdfCache = new Map<string, Cached<PDFDocumentProxy>>();
+const textCache = new Map<string, Cached<string[]>>();
 
-const destroyPdf = (p: Promise<PDFDocumentProxy | null> | undefined) => void p?.then((d) => d?.loadingTask.destroy()).catch(() => undefined);
+const destroyPdf = (c: Cached<PDFDocumentProxy> | undefined) => void c?.p.then((d) => d?.loadingTask.destroy()).catch(() => undefined);
+
+/** The document's cached read for this version of its file, else a new read (forgotten again if it finds nothing). */
+function cached<T>(cache: Map<string, Cached<T>>, doc: Doc, read: () => Promise<T | null>, stale?: (c: Cached<T>) => void): Cached<T> {
+  const at = doc.fileAt ?? 0;
+  const hit = cache.get(doc.id);
+  if (hit && hit.at >= at) return hit;
+  if (hit) stale?.(hit);
+  const entry: Cached<T> = { at, p: read().catch(() => null) };
+  void entry.p.then((v) => {
+    if (v === null && cache.get(doc.id) === entry) cache.delete(doc.id);
+  });
+  cache.set(doc.id, entry);
+  return entry;
+}
 
 export function loadPdf(doc: Doc): Promise<PDFDocumentProxy | null> {
   if (!doc.hasFile || doc.kind !== 'PDF') return Promise.resolve(null);
-  let p = pdfCache.get(doc.id);
-  if (p) pdfCache.delete(doc.id); // re-inserted below as the most recent
-  else
-    p = getFile(doc.id)
-      .then((b) => (b ? openPdf(b) : null))
-      .catch(() => null);
-  pdfCache.set(doc.id, p);
+  const entry = cached(pdfCache, doc, () => getFile(doc.id).then((b) => (b ? openPdf(b) : null)), destroyPdf);
+  // Re-inserted as the most recent.
+  pdfCache.delete(doc.id);
+  pdfCache.set(doc.id, entry);
   // Keep memory bounded: older documents are closed (they reopen from storage if shown again).
   while (pdfCache.size > MAX_PDFS) {
-    const [oldest, op] = pdfCache.entries().next().value as [string, Promise<PDFDocumentProxy | null>];
+    const [oldest, op] = pdfCache.entries().next().value as [string, Cached<PDFDocumentProxy>];
     pdfCache.delete(oldest);
     destroyPdf(op);
   }
-  return p;
+  return entry.p;
 }
 
 export function loadTexts(doc: Doc): Promise<string[] | null> {
-  let p = textCache.get(doc.id);
-  if (!p) {
-    p = getTexts(doc.id)
-      .then((t) => t ?? null)
-      .catch(() => null);
-    textCache.set(doc.id, p);
-  }
-  return p;
+  return cached(textCache, doc, () => getTexts(doc.id).then((t) => t ?? null)).p;
 }
 
 /** Forget cached data (after a document is deleted or replaced). */

@@ -11,7 +11,7 @@ import { libraryPath, libraryPathOf, writeToLibrary } from '../lib/library';
 import { actions, activeModules, DEFAULT_SETTINGS, docById, findModule, getState, moduleColor, useAppState } from '../state/store';
 import type { AppState, Doc } from '../state/types';
 import { showToast, useCornerOwl } from '../state/ui';
-import { latestNote } from './doc/notes';
+import { latestNote, type NotesLinkState } from './doc/notes';
 import { reasonForDate, shownReason } from './doc/reason';
 import { DocMenu, DocNotFound, useDocScreen, whenDocScreensClosed } from './doc/shared';
 import './DocumentDetails.css';
@@ -41,6 +41,8 @@ function extOf(name: string): string {
 
 /** Characters no file name can have (the same rule as the library folder, lib/library.ts). */
 const BAD_NAME_CHARS = /[\\/:*?"<>|]+/g;
+/** Whether a name has any of them (not global, so it keeps no state between tests). */
+const HAS_BAD_NAME_CHAR = /[\\/:*?"<>|]/;
 const cleanFileName = (v: string) => v.replace(BAD_NAME_CHARS, '-').replace(/\s+/g, ' ').trim();
 /** The name itself, without the extension and outer dots: ".pdf" and "..." have none. */
 const stemOf = (v: string) =>
@@ -136,16 +138,13 @@ function DetailsBody({ doc, state }: { doc: Doc; state: AppState }) {
       document.removeEventListener('visibilitychange', readAgain);
     };
   }, [folder, hasFile, docId, docModule, docDate, docTitle, docKind]);
-  // Demo documents have no file: they stand where the sample folder keeps them (filed documents, and unsorted ones
-  // when Settings sends those to an Unsorted folder), as Settings and Sort Review describe it.
-  const where: StoredPath | undefined = hasFile
-    ? stored
-    : { path: doc.module || state.settings.unplaceable === 'folder' ? libraryPath(doc) : null, current: true };
   const inFolder = (parts: string[]) => `${folder} / ${parts.join(' / ')}`;
   let location: string;
   if (!folder) location = `${module ?? 'Unsorted'} > ${fmtDate(isoDate ?? doc.date)} > ${formTitle}`;
-  else if (moving) location = `${where?.path ? 'Will move to' : 'Will be saved to'} ${inFolder(formPath)}`;
-  else location = where === undefined ? '' : where.path ? inFolder(where.path) : 'Not in the folder yet';
+  // Demo documents have no file, so nothing of theirs is ever written to the folder: no path, and nothing to move.
+  else if (!hasFile) location = 'Not in the folder (demo documents have no file)';
+  else if (moving) location = `${stored?.path ? 'Will move to' : 'Will be saved to'} ${inFolder(formPath)}`;
+  else location = stored === undefined ? '' : stored.path ? inFolder(stored.path) : 'Not in the folder yet';
 
   const color = moduleColor(state, doc.module);
   const latest = latestNote(doc);
@@ -287,7 +286,7 @@ function DetailsBody({ doc, state }: { doc: Doc; state: AppState }) {
             label="File name"
             id="details-fileName"
             error={err('fileName')}
-            hint={nameCleaned || /[\\/:*?"<>|]/.test(fileName) ? 'A file name can\'t contain \\ / : * ? " < > |, so they become -' : undefined}
+            hint={nameCleaned || HAS_BAD_NAME_CHAR.test(fileName) ? 'A file name can\'t contain \\ / : * ? " < > |, so they become -' : undefined}
           >
             {(fid, describedBy) => (
               <Input
@@ -303,7 +302,8 @@ function DetailsBody({ doc, state }: { doc: Doc; state: AppState }) {
                 onBlur={() => {
                   const ext = extOf(doc.fileName);
                   const v = cleanFileName(fileName);
-                  if (v !== fileName.trim()) setNameCleaned(true);
+                  // Only for characters that became "-": spaces tidied up need no word.
+                  if (HAS_BAD_NAME_CHAR.test(fileName)) setNameCleaned(true);
                   if (!stemOf(v)) setShowErrors(true);
                   setFileName(stemOf(v) && ext && !v.toLowerCase().endsWith(ext.toLowerCase()) ? v + ext : v);
                 }}
@@ -383,6 +383,7 @@ function DetailsBody({ doc, state }: { doc: Doc; state: AppState }) {
             {latest ? (
               <Link
                 to={`/doc/${doc.id}?panel=notes${latest.page && latest.page > 1 ? `&page=${latest.page}` : ''}`}
+                state={{ showNote: latest.id } satisfies NotesLinkState}
                 className="details__notes-latest"
                 aria-label={`Open notes: ${latest.text}`}
                 title={latest.text}
@@ -392,7 +393,7 @@ function DetailsBody({ doc, state }: { doc: Doc; state: AppState }) {
             ) : (
               <p className="details__notes-empty">
                 No notes yet.{' '}
-                <Link to={`/doc/${doc.id}?panel=notes`} className="details__notes-link">
+                <Link to={`/doc/${doc.id}?panel=notes`} state={{ takeNotes: true } satisfies NotesLinkState} className="details__notes-link">
                   Take notes
                 </Link>
               </p>
