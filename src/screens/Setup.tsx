@@ -37,12 +37,14 @@ export function Setup({ step }: { step: 1 | 2 }) {
   const hasSemester = useStore((s) => !!s.settings.semesterStart);
   // A new sign-in (in any tab) is a new library: the steps start over instead of showing what was typed for the last one.
   const library = useStore((s) => s.account?.id ?? '');
+  // The step-2 entry that Finish setup stepped back over (see ModulesStep).
+  const finishedHere = (useLocation().state as Partial<Step2State> | null)?.finished === true;
   const rootRef = useRef<HTMLDivElement>(null);
   useScreenTitle(`Set up, step ${step} of 2`);
   useRouteFocus(step === 1 ? '/setup' : '/setup/modules', rootRef);
   if (!signedIn) return <Navigate to="/" replace />;
   // While Finish setup steps back to step 1's entry, step 2 stays on screen until the dashboard takes that entry.
-  if (onboarded && !steppingBack) return <Navigate to="/dashboard" replace />;
+  if (onboarded && !steppingBack) return finishedHere ? <StepOver /> : <Navigate to="/dashboard" replace />;
   if (step === 2 && !hasSemester) return <Navigate to="/setup" replace />;
   return (
     <div key={`${library}:${step}`} ref={rootRef} tabIndex={-1} className={`setup setup--step${step}`}>
@@ -54,6 +56,28 @@ export function Setup({ step }: { step: 1 | 2 }) {
       {step === 1 ? <SemesterStep /> : <ModulesStep />}
     </div>
   );
+}
+
+/**
+ * Finish setup leaves step 2's entry ahead of the dashboard in the history. A page that loads at that entry
+ * (Forward from another site straight onto it) goes back to the dashboard entry just before it, so Forward
+ * changes nothing and Back still leaves onboarding, instead of a second dashboard entry that Back only returns to.
+ * Inside a page, the popstate listener after `steppingBack` does this before anything renders.
+ */
+function StepOver() {
+  const navigate = useNavigate();
+  const stepped = useRef(false);
+  useEffect(() => {
+    // Once: StrictMode runs effects twice, and a second step back would leave the dashboard too.
+    if (!stepped.current) {
+      stepped.current = true;
+      navigate(-1);
+    }
+    // Nothing to go back to: open the dashboard on this entry instead.
+    const timer = window.setTimeout(() => navigate('/dashboard', { replace: true }), 1000);
+    return () => window.clearTimeout(timer);
+  }, [navigate]);
+  return null;
 }
 
 /** Who is signed in, and a way out: a mistyped email or name is fixed by signing in again. */
@@ -263,13 +287,35 @@ type RowErrors = Record<string, { name?: string; code?: string }>;
  * state outlives a reload, and leaving the app and coming back, so the mark still holds after those.
  */
 const STEP1_MARK = 'continue';
-type Step2State = { step1: string };
+/** `finished`: Finish setup stepped back over this entry, so arriving here again steps back over it too (StepOver). */
+type Step2State = { step1: string; finished?: true };
 
 /**
  * Set while Finish setup steps back over step 1's entry. Setup is already saved by then, so a page that loads
  * at that entry (a browser that reloads it) opens the dashboard; this page puts the dashboard there itself.
  */
 let steppingBack = false;
+
+/**
+ * Browser Forward from the dashboard onto the entry Finish setup left (see StepOver), inside this page: the
+ * router never hears of that move, and the page goes straight back. The router then sees a move to the place
+ * it already shows (or, after a longer jump, to the dashboard), so the dashboard stays on screen untouched: no
+ * blank frame, no focus or title change. This listener runs before the router's: it is added first, in the
+ * capture phase. The router reads the real entry index whenever it pushes, so the skipped move is harmless.
+ */
+if (typeof window !== 'undefined') {
+  window.addEventListener(
+    'popstate',
+    (e) => {
+      const entry = window.history.state as { usr?: Partial<Step2State> | null } | null;
+      const s = getState();
+      if (!entry?.usr?.finished || steppingBack || !s.account || !s.onboarded) return;
+      e.stopImmediatePropagation();
+      window.history.back();
+    },
+    true,
+  );
+}
 
 const BLANK_ROWS = 3;
 
@@ -548,6 +594,10 @@ function ModulesStep() {
     };
     steppingBack = true;
     actions.completeSetup(semester, check.modules);
+    // This entry stays ahead of the dashboard. The router keeps location state in history.state.usr, and
+    // the mark goes there directly (same key and index), so it is read back on Forward, after a reload too.
+    const entry = window.history.state as { usr?: Partial<Step2State> | null } | null;
+    window.history.replaceState({ ...entry, usr: { ...entry?.usr, finished: true } }, '');
     window.addEventListener('popstate', done);
     timer = window.setTimeout(done, 1000);
     navigate(-1);
