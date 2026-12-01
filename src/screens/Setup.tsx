@@ -41,7 +41,8 @@ export function Setup({ step }: { step: 1 | 2 }) {
   useScreenTitle(`Set up, step ${step} of 2`);
   useRouteFocus(step === 1 ? '/setup' : '/setup/modules', rootRef);
   if (!signedIn) return <Navigate to="/" replace />;
-  if (onboarded) return <Navigate to="/dashboard" replace />;
+  // While Finish setup steps back to step 1's entry, step 2 stays on screen until the dashboard takes that entry.
+  if (onboarded && !steppingBack) return <Navigate to="/dashboard" replace />;
   if (step === 2 && !hasSemester) return <Navigate to="/setup" replace />;
   return (
     <div key={`${library}:${step}`} ref={rootRef} tabIndex={-1} className={`setup setup--step${step}`}>
@@ -207,7 +208,7 @@ function SemesterStep() {
     actions.updateSettings(semesterSettings(values));
     saveSemesterDraft(null, draftOwner);
     // Step 2 gets its own history entry, so browser Back returns here. Finish steps back over it again (see ModulesStep).
-    navigate('/setup/modules', { state: { step1: PAGE_LOAD } satisfies Step2State });
+    navigate('/setup/modules', { state: { step1: STEP1_MARK } satisfies Step2State });
   };
 
   return (
@@ -258,11 +259,17 @@ type Row = DraftRow;
 type RowErrors = Record<string, { name?: string; code?: string }>;
 
 /**
- * Step 1 opens step 2 with this page load's id in the history state. A history entry made by this page
- * load can be left with history.back() without reloading the page (one made before a reload cannot).
+ * Step 1 opens step 2 with a mark in the history state: step 1's entry is then the one before it. History
+ * state outlives a reload, and leaving the app and coming back, so the mark still holds after those.
  */
-const PAGE_LOAD = uid('load');
+const STEP1_MARK = 'continue';
 type Step2State = { step1: string };
+
+/**
+ * Set while Finish setup steps back over step 1's entry. Setup is already saved by then, so a page that loads
+ * at that entry (a browser that reloads it) opens the dashboard; this page puts the dashboard there itself.
+ */
+let steppingBack = false;
 
 const BLANK_ROWS = 3;
 
@@ -524,21 +531,26 @@ function ModulesStep() {
     const semester = typed ? semesterSettings(typed) : {};
     finishing.current = true;
     clearSetupDraft();
-    const modules = check.modules;
+    if (!step1) {
+      actions.completeSetup(semester, check.modules);
+      navigate('/dashboard', { replace: true, flushSync: true });
+      return;
+    }
+    // Step back to step 1's entry and put the dashboard there: browser Back after setup then leaves
+    // onboarding, instead of landing on a finished step that only redirects again. Setup is saved first,
+    // so it is done however the browser goes back (in this page, or by loading the page again).
     let timer = 0;
-    const complete = () => {
-      window.removeEventListener('popstate', complete);
+    const done = () => {
+      window.removeEventListener('popstate', done);
       window.clearTimeout(timer);
-      actions.completeSetup(semester, modules);
+      steppingBack = false;
       navigate('/dashboard', { replace: true, flushSync: true });
     };
-    if (step1 === PAGE_LOAD) {
-      // Step back to step 1's entry and put the dashboard there: browser Back after setup then leaves
-      // onboarding, instead of landing on a finished step that only redirects again.
-      window.addEventListener('popstate', complete);
-      timer = window.setTimeout(complete, 1000);
-      navigate(-1);
-    } else complete();
+    steppingBack = true;
+    actions.completeSetup(semester, check.modules);
+    window.addEventListener('popstate', done);
+    timer = window.setTimeout(done, 1000);
+    navigate(-1);
   };
 
   return (

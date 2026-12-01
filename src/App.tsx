@@ -87,17 +87,20 @@ function DemoLink() {
   const { scenario } = useParams();
   const [params] = useSearchParams();
   const navigate = useNavigate();
-  const s = SCENARIOS.find((x) => x === scenario);
+  // Any letter case, like the rest of the address ("#/demo/Returning").
+  const name = scenario?.toLowerCase();
+  const s = SCENARIOS.find((x) => x === name);
   const to = appRoute(params.get('to'));
   useEffect(() => {
     if (!s) return;
     let live = true;
     const job = demoQueue.then(async () => {
       if (!live) return;
+      // The session first: another tab that reads the signed-in library must find it, or it shows Sign in.
+      markSession();
       await loadScenario(s);
       // Once loaded, the library is signed in even if the link was left meanwhile, so it is never half set up.
       setState((st) => ({ ...st, account: newAccount(st.settings.userName, 'lena.meier@stud.hslu.ch') }));
-      markSession();
       // Nothing from the previous tester stays: Drop page list, toast, filter, owl, overlay, drafts.
       resetSession();
       if (!live) return;

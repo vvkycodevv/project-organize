@@ -8,7 +8,8 @@
  * The folder mirrors the app: each document's file is tracked by id, so two documents
  * with the same title get separate files, and edits, moves, module renames and deletes
  * move or remove the file instead of leaving copies behind. Connecting a folder copies the
- * documents filed before it in as well (syncLibrary).
+ * documents filed before it in as well (syncLibrary). A folder that saving stopped for and
+ * that is chosen again picks up where it was left (see LEFT_KEY).
  */
 import type { Doc } from '../state/types';
 import { getFile, getMeta, putMeta } from './fileStore';
@@ -33,6 +34,15 @@ const PATHS_KEY = 'libraryPaths';
  * they are removed as soon as the folder can be written again.
  */
 const PENDING_KEY = 'libraryPendingRemovals';
+/**
+ * Folders that saving stopped for (Stop saving, or another folder chosen), newest first, each with where its
+ * files were and the removals it still owed. Kept apart from the keys above, so nothing reads them as the
+ * connected folder. Choosing one again restores them: files of documents renamed, re-dated or deleted in the
+ * meantime are then moved or removed instead of copied a second time.
+ */
+const LEFT_KEY = 'libraryLeftFolders';
+const KEEP_LEFT = 5;
+type LeftFolder = { handle: DirHandle; paths: PathMap; pending: string[][] };
 
 export const librarySupported = typeof window !== 'undefined' && typeof window.showDirectoryPicker === 'function';
 
@@ -41,15 +51,21 @@ export async function connectLibrary(): Promise<string | null> {
   const handle = (await window.showDirectoryPicker({ id: 'library', mode: 'readwrite', startIn: 'documents' })) as DirHandle;
   await serial(async () => {
     const before = await getMeta<DirHandle>(HANDLE_KEY).catch(() => undefined);
-    const sameFolder = !!before && (await before.isSameEntry(handle).catch(() => false));
-    await putMeta(HANDLE_KEY, handle);
-    // A different folder starts empty: earlier paths (and removals still waiting) belonged to the
-    // previous one. (Files a folder already holds are recognised by their content when the
-    // documents are copied in.)
-    if (!sameFolder) {
-      await putMeta(PATHS_KEY, {});
-      await putMeta(PENDING_KEY, []);
+    if (before && (await isSame(before, handle))) {
+      await putMeta(HANDLE_KEY, handle);
+      return;
     }
+    // The folder being left is remembered, in case it is chosen again.
+    const left = before ? await leave(before) : await leftFolders();
+    // A folder saving stopped for picks up where it was left. Any other starts empty: earlier paths (and
+    // removals still waiting) belonged to another folder. (Files a folder already holds are recognised by
+    // their content when the documents are copied in.)
+    let back: LeftFolder | undefined;
+    for (const f of left) if (!back && (await isSame(f.handle, handle))) back = f;
+    await putMeta(LEFT_KEY, left.filter((f) => f !== back));
+    await putMeta(HANDLE_KEY, handle);
+    await putMeta(PATHS_KEY, back ? await stillThere(handle, back.paths) : {});
+    await putMeta(PENDING_KEY, back?.pending ?? []);
   });
   return handle.name;
 }
@@ -57,10 +73,34 @@ export async function connectLibrary(): Promise<string | null> {
 /** Stop writing to the folder. Files already there stay where they are. */
 export function disconnectLibrary(): Promise<void> {
   return serial(async () => {
+    const handle = await getMeta<DirHandle>(HANDLE_KEY).catch(() => undefined);
+    if (handle) await putMeta(LEFT_KEY, await leave(handle));
     await putMeta(HANDLE_KEY, undefined);
     await putMeta(PATHS_KEY, {});
     await putMeta(PENDING_KEY, []);
   });
+}
+
+const isSame = (a: FileSystemHandle, b: FileSystemHandle) => a.isSameEntry(b).catch(() => false);
+
+async function leftFolders(): Promise<LeftFolder[]> {
+  return (await getMeta<LeftFolder[]>(LEFT_KEY).catch(() => undefined)) ?? [];
+}
+
+/** The left folders with the connected one (`handle`) added first, its paths and owed removals included. */
+async function leave(handle: DirHandle): Promise<LeftFolder[]> {
+  const paths = (await getMeta<PathMap>(PATHS_KEY).catch(() => undefined)) ?? {};
+  const pending = (await getMeta<string[][]>(PENDING_KEY).catch(() => undefined)) ?? [];
+  const others: LeftFolder[] = [];
+  for (const f of await leftFolders()) if (!(await isSame(f.handle, handle))) others.push(f);
+  return [{ handle, paths, pending }, ...others].slice(0, KEEP_LEFT);
+}
+
+/** The recorded paths whose file is still in the folder: a file removed there meanwhile is copied in again. */
+async function stillThere(root: DirHandle, paths: PathMap): Promise<PathMap> {
+  const out: PathMap = {};
+  for (const [id, path] of Object.entries(paths)) if (await handleAt(root, path)) out[id] = path;
+  return out;
 }
 
 /** 'granted' when files are being written, 'prompt' when the browser needs the person to allow access again. */
@@ -242,11 +282,12 @@ export function writeToLibrary(doc: Doc, ask = false): Promise<boolean> {
 }
 
 /**
- * 'written' when the file was copied or moved, 'kept' when the folder already held this exact
- * file where the document belongs (the same folder chosen again, or a folder another browser
- * filled): it is adopted instead of copied a second time as "Title (2).ext".
+ * 'written' when the file was copied, 'moved' when the document's file was moved to where it belongs now
+ * (renamed, re-dated or filed elsewhere), 'kept' when the folder already held this exact file where the
+ * document belongs (a folder chosen again that no record is left of, or one another browser filled): it is
+ * adopted instead of copied a second time as "Title (2).ext".
  */
-type WriteResult = 'written' | 'kept' | 'failed';
+type WriteResult = 'written' | 'moved' | 'kept' | 'failed';
 
 async function write(doc: Doc, ask: boolean): Promise<WriteResult> {
   try {
@@ -302,7 +343,8 @@ async function write(doc: Doc, ask: boolean): Promise<WriteResult> {
       }
     }
     await putMeta(PATHS_KEY, { ...paths, [doc.id]: target });
-    return kept ? 'kept' : 'written';
+    if (kept) return 'kept';
+    return own && previous && !same(previous, target) ? 'moved' : 'written';
   } catch {
     return 'failed';
   }
@@ -325,7 +367,7 @@ export async function syncLibrary(
   docs: Doc[],
   onProgress?: (done: number, total: number) => void,
   stopped: () => boolean = () => false,
-): Promise<{ written: number; kept: number; failed: number }> {
+): Promise<{ written: number; moved: number; kept: number; failed: number }> {
   const withFile = docs.filter((d) => d.hasFile);
   // Documents deleted while access was paused leave the folder first.
   await serial(async () => {
@@ -334,12 +376,12 @@ export async function syncLibrary(
   });
   const paths = (await getMeta<PathMap>(PATHS_KEY).catch(() => undefined)) ?? {};
   const todo = withFile.filter((d) => !isCurrent(paths[d.id], libraryPath(d)));
-  const count = { written: 0, kept: 0, failed: 0 };
+  const count = { written: 0, moved: 0, kept: 0, failed: 0 };
   onProgress?.(0, todo.length);
   for (const doc of todo) {
     if (stopped()) break;
     count[await serial(() => write(doc, false))]++;
-    onProgress?.(count.written + count.kept + count.failed, todo.length);
+    onProgress?.(count.written + count.moved + count.kept + count.failed, todo.length);
   }
   return count;
 }
@@ -351,6 +393,7 @@ export function removeFromLibrary(docId: string): Promise<void> {
 
 async function remove(docId: string): Promise<void> {
   try {
+    await owe(docId).catch(() => undefined);
     const paths = (await getMeta<PathMap>(PATHS_KEY)) ?? {};
     const path = paths[docId];
     if (!path) return;
@@ -369,6 +412,19 @@ async function remove(docId: string): Promise<void> {
   } catch {
     // Folder unavailable: nothing to remove.
   }
+}
+
+/** A deleted document's file in a folder saving stopped for: removed if that folder is chosen again. */
+async function owe(docId: string): Promise<void> {
+  const left = await leftFolders();
+  if (!left.some((f) => f.paths[docId])) return;
+  const owed = left.map((f) => {
+    const path = f.paths[docId];
+    if (!path) return f;
+    const { [docId]: _gone, ...paths } = f.paths;
+    return { ...f, paths, pending: [...f.pending, path] };
+  });
+  await putMeta(LEFT_KEY, owed);
 }
 
 /** Remove the files of documents deleted while access was paused (unless another document has taken the name since). */

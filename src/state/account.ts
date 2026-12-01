@@ -84,6 +84,8 @@ onLibraryChange(resetSession);
 /** New empty library with blank onboarding (nothing written in). Keeps display preferences (loadScenario does). */
 async function startFresh(name: string, email: string) {
   clearSetupDraft();
+  // The session first: another tab that reads the signed-in library must find it, or it shows Sign in.
+  markSession();
   await loadScenario('fresh');
   setState((s) => ({
     ...s,
@@ -91,7 +93,6 @@ async function startFresh(name: string, email: string) {
     // Real date for real testers; only the facilitator deep links pin the Figma demo date.
     settings: { ...s.settings, userName: name, demoToday: undefined },
   }));
-  markSession();
   resetSession();
 }
 
