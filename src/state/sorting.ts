@@ -281,6 +281,9 @@ export async function sortFiles(
   // A new meal starts fresh highlights; files queued into the same meal keep the earlier ones.
   if (!keepNew) actions.clearNewFlags();
 
+  // addedAt follows the drop order, not the order the files finish reading in (a PDF is slower), so rows keep
+  // their places in Sort Review after a reload or the next drop.
+  const dropTime = Date.now();
   const results = await Promise.all(
     files.map(async (file, i): Promise<Doc | null> => {
       const job = jobs[i];
@@ -370,7 +373,7 @@ export async function sortFiles(
           size: file.size,
           pages: ex.pageCount,
           droppedAt: today(st),
-          addedAt: Date.now() + i,
+          addedAt: dropTime + i,
           confirmed: !!forceModule,
           guesses: d.guesses,
           reason: forceModule ? `Dropped straight into ${forceModule}.` : d.reason,

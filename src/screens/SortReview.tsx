@@ -40,12 +40,13 @@ const confirmId = (docId: string) => `sort-review-confirm-${docId}`;
 
 /**
  * Latest drop day first, and within a day in the order the files were dropped, as on the Drop page and in Figma.
- * Files of the last batch keep their drop position (they finish reading in any order); older ones go by addedAt.
+ * addedAt follows the drop order (set from the drop, not from when reading finished), so the order is the same
+ * after a reload or another drop; the position in the drop list only breaks ties.
  */
 function reviewOrder(jobs: SortJob[]) {
   const pos = new Map(jobs.map((j, i) => [j.docId, i]));
   return (a: Doc, b: Doc) =>
-    b.droppedAt.localeCompare(a.droppedAt) || (pos.get(a.id) ?? -1) - (pos.get(b.id) ?? -1) || a.addedAt - b.addedAt;
+    b.droppedAt.localeCompare(a.droppedAt) || a.addedAt - b.addedAt || (pos.get(a.id) ?? -1) - (pos.get(b.id) ?? -1);
 }
 
 /** A date is needed once the row has a module (suggested rows always have one). */
@@ -431,7 +432,6 @@ function ReviewRow({ doc, draft, modules, selected, previewed, unsorted, suggest
           id={dateId(doc.id)}
           value={draft.date}
           placeholder="dd/mm/yyyy"
-          inputMode="numeric"
           autoComplete="off"
           aria-label={`Date for ${doc.fileName}`}
           aria-describedby={error ? errId : undefined}

@@ -167,7 +167,10 @@ function SortRow({ job, state }: { job: SortJob; state: AppState }) {
   const statusMod = now === 'waiting' ? 'review' : now;
   // The kind label is text in the module colour: darkened to ink on paper in the light theme.
   const thumbStyle = color
-    ? { color: `color-mix(in oklab, ${color} var(--module-text-mix, 100%), black)`, background: `color-mix(in srgb, ${color} 10%, transparent)` }
+    ? {
+        color: `color-mix(in oklab, color-mix(in oklab, ${color} var(--module-text-mix, 100%), black), var(--color-text) var(--thumb-lift, 0%))`,
+        background: `color-mix(in srgb, ${color} 10%, transparent)`,
+      }
     : undefined;
 
   const body = (

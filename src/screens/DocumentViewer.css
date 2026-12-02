@@ -123,7 +123,9 @@
   align-items: flex-start;
   gap: 14px;
   min-height: 0;
-  padding: 6px 0 8px 28px;
+  /* 4px on the right (given back by the margin) so a focused thumbnail's ring is not clipped by the scroller */
+  padding: 6px 4px 8px 28px;
+  margin-right: -4px;
   overflow-y: auto;
   scrollbar-width: none;
 }
@@ -138,6 +140,13 @@
   flex-shrink: 0;
   width: 64px;
   border-radius: 4px;
+  /* Tab scrolls the rail: leave room for the focus ring at the top and bottom */
+  scroll-margin-block: 6px;
+}
+/* Above the stage, so a page zoomed wider than the stage does not cover the ring's right side */
+.viewer__thumb:focus-visible {
+  position: relative;
+  z-index: 1;
 }
 .viewer__thumb .mini-page {
   transition: transform 120ms var(--ease-out);
@@ -612,6 +621,8 @@ button.viewer-notes__page:hover {
   display: flex;
   justify-content: flex-end;
   gap: 8px;
+  /* Scrolled into view when editing starts: room for the Cancel and Save focus rings */
+  scroll-margin-block: 6px;
 }
 .viewer-notes__none {
   padding: 14px 0;

@@ -18,6 +18,10 @@
 :root[data-theme='light'] {
   color-scheme: light;
 
+  /* Module ink already reads at 4.5:1+ on the light tints: type labels keep their colour in every state */
+  --thumb-lift-tinted: 0%;
+  --thumb-lift-row: 0%;
+
   --color-bg: #f4ede2;
   --color-surface: #fbf7f0;
   --color-surface-2: #efe5d6;

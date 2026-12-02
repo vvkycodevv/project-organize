@@ -25,6 +25,8 @@
 }
 .segmented__item:hover:not(.segmented__item--on) {
   background: color-mix(in srgb, var(--color-text) 6%, transparent);
+  /* Muted alone is 4.0:1 on this tint in the notes panel's scope toggle (dark) */
+  color: var(--color-text-muted-strong);
 }
 .segmented__item--on {
   border-radius: calc(var(--radius-sm) - 1px);

@@ -51,6 +51,8 @@
   border: 1px solid var(--color-border);
   border-radius: var(--radius-sm);
   color: inherit;
+  /* The module-coloured type label is below 4.5:1 on its 10% tint in dark for BCOM; raised more on hover */
+  --thumb-lift: var(--thumb-lift-row);
 }
 @keyframes drop-page-row-in {
   from {
@@ -64,6 +66,7 @@
     background-color 120ms var(--ease-out);
 }
 .drop-page__row--link:hover {
+  --thumb-lift: var(--thumb-lift-tinted);
   border-color: var(--color-border-strong);
   /* #3e372f in the dark theme (Figma), a warm step up from the surface in light */
   background: color-mix(in srgb, var(--color-surface) 60%, var(--color-surface-2));
@@ -81,6 +84,7 @@
   height: 44px;
   border-radius: 4px;
   font-size: 11px;
+  transition: color 120ms var(--ease-out);
 }
 .drop-page__thumb--neutral {
   background: var(--color-surface-2);
@@ -109,6 +113,10 @@
 }
 .drop-page__status--error {
   color: var(--danger);
+}
+/* Muted alone is 4.46:1 on the dark hover tint */
+.drop-page__row--link:hover .drop-page__status:not(.drop-page__status--review):not(.drop-page__status--error) {
+  color: var(--color-text-muted-strong);
 }
 
 .drop-page__progress {

@@ -320,7 +320,7 @@ function About({
               </span>
               <span className="module-view__type-count">
                 {n}
-                <span className="visually-hidden"> {kind} files</span>
+                <span className="visually-hidden"> {kind} {n === 1 ? 'file' : 'files'}</span>
               </span>
             </li>
           ))}

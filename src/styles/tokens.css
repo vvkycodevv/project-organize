@@ -16,6 +16,13 @@
   --color-field-border-hover: #a08f79;
   --color-text: #efe6d8;
   --color-text-muted: #ab9e8c;
+  /* Muted a step towards the text colour, for muted text on surface-2 and hover tints, where muted alone
+     drops below 4.5:1 in dark. Derived, so it follows the light theme too (both are set on :root). */
+  --color-text-muted-strong: color-mix(in srgb, var(--color-text-muted) 75%, var(--color-text));
+  /* How far module-coloured type labels move towards the text colour on tinted cards (new, selected, hovered)
+     and on Drop page rows, where the module ink alone drops below 4.5:1 in dark. The light theme needs none. */
+  --thumb-lift-tinted: 30%;
+  --thumb-lift-row: 15%;
   --color-primary: #e8c9a0;
   /* Primary as a 1-2px state line (selected, today, needs review). Same as primary here;
      the light theme deepens it so the line still reads on paper-coloured surfaces. */

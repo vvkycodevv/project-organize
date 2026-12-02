@@ -22,7 +22,7 @@ button.doc-card:hover {
 /* Muted alone is 4.46:1 on the dark hover tint; a step towards the text colour keeps the meta line above 4.5:1 */
 a.doc-card:not(.doc-card--new):hover .doc-card__meta,
 button.doc-card:not(.doc-card--new):hover .doc-card__meta {
-  color: color-mix(in srgb, var(--color-text-muted) 75%, var(--color-text));
+  color: var(--color-text-muted-strong);
 }
 /* 2.5c: freshly sorted files get a primary tint and border, meta in text colour */
 .doc-card--new {
@@ -41,6 +41,13 @@ button.doc-card--new:hover {
   border-color: var(--color-primary-border);
   background: #3f382f;
 }
+/* The module-coloured type label drops below 4.5:1 on these tints in dark (BCOM, PRG, MATH); see TypeThumb and tokens.css */
+.doc-card--new,
+.doc-card--selected,
+a.doc-card:hover,
+button.doc-card:hover {
+  --thumb-lift: var(--thumb-lift-tinted);
+}
 
 .type-thumb {
   display: flex;
@@ -50,6 +57,8 @@ button.doc-card--new:hover {
   font-family: var(--font-mono);
   font-weight: 600;
   font-variation-settings: normal;
+  /* Eases with the card background when the lift changes on hover */
+  transition: color 120ms var(--ease-out);
 }
 .type-thumb--md {
   width: 40px;

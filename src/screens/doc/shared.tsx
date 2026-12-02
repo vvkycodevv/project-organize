@@ -175,7 +175,9 @@ export function DocMenu({
   };
   const close = () => {
     setOpen(false);
-    button.current?.focus();
+    // The trigger was just used, so it is on screen; without preventScroll the shell's scroll padding (owl
+    // clearance) can move the page when the trigger sits near the bottom.
+    button.current?.focus({ preventScroll: true });
   };
 
   const onMenuKey = (e: KeyboardEvent) => {

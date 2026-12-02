@@ -121,7 +121,8 @@
   text-align: center;
   font-size: 12px;
   font-weight: 500;
-  color: var(--color-text-muted);
+  /* Muted alone is 4.4:1 on the header strip in dark (4.2:1 with the column hover) */
+  color: var(--color-text-muted-strong);
 }
 /* ...except the last week's, which then stays inside the chart (it grows to the left). */
 .tl__col:last-of-type .tl__col-label {

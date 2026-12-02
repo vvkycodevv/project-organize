@@ -154,6 +154,7 @@ Design tokens (Theme / Latte Dark) are in `src/styles/tokens.css`; shared compon
 - Desktop-first: designed at 1920×1080. Phone widths work (one column, page buttons in the viewer, a sideways-scrolling timeline) but are not designed in Figma.
 - Whenever page content sits under the corner (usually on windows shorter than 1080 px), the corner owl shrinks and drops its bubble. At 1280×800 it can still cover the corner of a card or button until you scroll.
 - After deleting a document, going far enough Back in the browser can reach an older page of it; that shows "Document not found" with a way back to the dashboard.
+- Browser history keeps pages the app has since redirected: after signing out, Back through earlier pages shows the sign-in screen again; after a facilitator link, Back can show the same screen once more; after setup, Forward stays enabled but keeps you on the dashboard. A web page cannot remove those entries.
 
 ## Deploy
 

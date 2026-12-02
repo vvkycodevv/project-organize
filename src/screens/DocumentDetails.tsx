@@ -270,7 +270,6 @@ function DetailsBody({ doc, state }: { doc: Doc; state: AppState }) {
               <Input
                 id={fid}
                 value={dateText}
-                inputMode="numeric"
                 placeholder="dd/mm/yyyy"
                 invalid={!!err('date') || (!!dateText && !isoDate && dateText.length >= 10)}
                 aria-describedby={describedBy}
@@ -316,7 +315,9 @@ function DetailsBody({ doc, state }: { doc: Doc; state: AppState }) {
 
           <span className="details__form-spacer" />
           <div className="details__actions">
-            <Button type="submit" variant="primary">
+            {/* A press keeps focus in the field: its blur error would push Save down under the pointer (mouse or touch)
+                and the click would miss it. save() shows the errors and focuses the field instead. */}
+            <Button type="submit" variant="primary" onMouseDown={(e) => e.preventDefault()}>
               Save changes
             </Button>
             {moveTargets.length > 0 && (

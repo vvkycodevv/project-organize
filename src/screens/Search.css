@@ -92,6 +92,11 @@
 .search__option:hover .doc-card:not(.doc-card--selected) {
   border-color: var(--color-border-strong);
   background: #3e372f;
+  /* Type label and meta stay above 4.5:1 on this tint in dark (see TypeThumb and DocumentCard.css) */
+  --thumb-lift: var(--thumb-lift-tinted);
+}
+.search__option:hover .doc-card:not(.doc-card--selected) .doc-card__meta {
+  color: var(--color-text-muted-strong);
 }
 :root[data-theme='light'] .search__option:hover .doc-card:not(.doc-card--selected) {
   background: #f7f0e5;

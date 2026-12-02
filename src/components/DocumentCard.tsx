@@ -4,11 +4,15 @@ import { fmtDate } from '../lib/dates';
 import { moduleColor, useAppState } from '../state/store';
 import './DocumentCard.css';
 
-/** File type tile: tinted with the module colour, as in the Figma screens. */
+/**
+ * File type tile: tinted with the module colour, as in the Figma screens. On a tinted card (new, selected,
+ * hovered) `--thumb-lift` moves the label towards the text colour so it stays above 4.5:1.
+ */
 export function TypeThumb({ kind, color, size = 'md' }: { kind: string; color?: string; size?: 'md' | 'sm' }) {
   const c = color ?? 'var(--color-primary)';
+  const ink = `color-mix(in oklab, ${c} var(--module-text-mix, 100%), black)`;
   return (
-    <span className={`type-thumb type-thumb--${size}`} style={{ color: `color-mix(in oklab, ${c} var(--module-text-mix, 100%), black)`, background: `color-mix(in srgb, ${c} 8%, transparent)` }} aria-hidden="true">
+    <span className={`type-thumb type-thumb--${size}`} style={{ color: `color-mix(in oklab, ${ink}, var(--color-text) var(--thumb-lift, 0%))`, background: `color-mix(in srgb, ${c} 8%, transparent)` }} aria-hidden="true">
       {kind}
     </span>
   );

@@ -121,8 +121,19 @@ export function NotesPanel({
   useEffect(() => {
     const el = editRef.current;
     if (!editRequest || !el) return;
-    el.focus();
+    el.focus({ preventScroll: true });
     el.setSelectionRange(el.value.length, el.value.length);
+    // The textarea alone would leave Cancel and Save below the notes list's fold when the last note is edited.
+    // Their row (with the caret line just above it) always fits, even when the note is taller than the list.
+    const actions = el.closest('.viewer-notes__edit')?.querySelector<HTMLElement>('.viewer-notes__edit-actions');
+    const list = el.closest<HTMLElement>('.viewer-notes__list');
+    if (!actions) return;
+    if (list && getComputedStyle(list).overflowY !== 'visible') {
+      // Beside the viewer the list scrolls on its own: scroll only the list, so the page stays where it is
+      // (scrollIntoView would also move the page on shorter windows). 6px leaves room for the focus rings.
+      const over = actions.getBoundingClientRect().bottom + 6 - (list.getBoundingClientRect().bottom - list.clientTop);
+      if (over > 0) list.scrollTop += over;
+    } else actions.scrollIntoView({ block: 'nearest' });
   }, [editRequest]);
 
   useEffect(() => {
