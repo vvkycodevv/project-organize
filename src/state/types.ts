@@ -137,4 +137,10 @@ export interface AppState {
   settings: Settings;
   modules: Module[];
   docs: Doc[];
+  /**
+   * Documents taken out of the library (Remove, Delete) whose stored file, page texts and copy in the library folder
+   * are not deleted yet: their Undo may still be offered, or the page closed before that was done. Saved with the
+   * removal itself, so the next page load's sweep finishes what a closed page left (state/sorting.ts sweepOrphanData).
+   */
+  removing?: string[];
 }

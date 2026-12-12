@@ -44,9 +44,13 @@ export function Dashboard({ active, onPickFiles }: { active: boolean; onPickFile
   const pickedFromEmpty = useRef(false);
   // "Add module": another subject after setup, without going through Settings.
   const [adding, setAdding] = useState(false);
+  // The Dashboard shares its page with the Timeline and stays mounted (inert) when the student moves there (the tab,
+  // Back, Alt+2): leaving it closes the dialog, as leaving Sort Review closes its own, and the shell then moves focus
+  // to the Timeline. Coming back does not open it again.
+  if (adding && !active) setAdding(false);
   const addDialog = (
     <NewModuleDialog
-      open={adding}
+      open={adding && active}
       onClose={() => setAdding(false)}
       description="Files you drop from now on can be sorted into it"
       onAdded={(m) => showToast({ text: `${m.name} added as ${m.code}` }, 4000)}

@@ -36,6 +36,9 @@ function initialDraft(doc: Doc): Draft {
   return { module: null, date: hasFoundDate(doc) ? fmtDate(doc.date) : '', title: doc.title };
 }
 
+/** The usual double-click time (Windows and macOS default). */
+const DOUBLE_CLICK_MS = 500;
+
 const fileId = (docId: string) => `sort-review-file-${docId}`;
 const selectId = (docId: string) => `sort-review-module-${docId}`;
 const dateId = (docId: string) => `sort-review-date-${docId}`;
@@ -131,6 +134,8 @@ export function SortReview() {
   const [newFor, setNewFor] = useState<string | null>(null);
   // Filing or removing takes the focused row away; focus then moves to the row that takes its place, or to All clear.
   const focusAfterFiling = useRef<string | null>(null);
+  /** When Remove last removed a file (the click's timeStamp). */
+  const removedAt = useRef(-Infinity);
   const [filedHere, setFiledHere] = useState(false);
   useEffect(() => {
     const id = focusAfterFiling.current;
@@ -196,9 +201,13 @@ export function SortReview() {
 
   /**
    * Remove: the file leaves the library (not only this list). The toast's Undo puts it back in its place, with
-   * what was typed in its row, and focus returns to it.
+   * what was typed in its row, and focus returns to it. The next row slides up at once, so the second click of a
+   * double-click would land on its Remove: that click is ignored (and a removal made while Undo is still offered
+   * joins the same Undo, removal.ts).
    */
-  const removeRow = (doc: Doc) => {
+  const removeRow = (doc: Doc, e: MouseEvent) => {
+    if (e.detail > 1 || e.timeStamp - removedAt.current < DOUBLE_CLICK_MS) return;
+    removedAt.current = e.timeStamp;
     moveOnFrom([doc.id], 'file');
     removeWithUndo(doc.id, {
       onUndo: (d) => {
@@ -306,7 +315,7 @@ export function SortReview() {
       setSelectedId(doc.id);
       setNewFor(doc.id);
     },
-    onRemove: () => removeRow(doc),
+    onRemove: (e: MouseEvent) => removeRow(doc, e),
   });
   const newForDoc = rows.find((d) => d.id === newFor);
 
@@ -434,7 +443,7 @@ type RowProps = {
   onSubmit: (e: FormEvent) => void;
   /** "New module…" in the module picker. */
   onNew: () => void;
-  onRemove: () => void;
+  onRemove: (e: MouseEvent) => void;
 };
 
 /** Review Row (44:1256 suggested, 44:1276 unsorted). Enter in any field confirms the row. */
@@ -556,7 +565,7 @@ function ReviewRow({
           onClick={(e: MouseEvent) => {
             // Removing moves the selection on; the row's own click handler must not pull it back.
             e.stopPropagation();
-            onRemove();
+            onRemove(e);
           }}
         >
           Remove

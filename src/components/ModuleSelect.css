@@ -79,3 +79,13 @@
   background: var(--color-surface);
   color: var(--color-text);
 }
+/* "Press Enter to add a new module" while the keyboard rests on "New module…" (styled like Sort Review's notes) */
+.mselect__hint {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--color-text-muted-strong);
+}
+/* Empty, it stays in the accessibility tree (a live region) but takes no room in the column */
+.mselect__hint:empty {
+  position: absolute;
+}

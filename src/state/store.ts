@@ -190,6 +190,9 @@ function read(raw: string | null, session: boolean): { state: AppState; withoutS
     };
     if (seen) state.seen = seen;
     else delete state.seen;
+    const removing = Array.isArray(rest.removing) ? rest.removing.filter((id): id is string => isString(id)) : [];
+    if (removing.length) state.removing = [...new Set(removing)];
+    else delete state.removing;
     return { state, withoutSession: !session && isAccount(rest.account) };
   } catch {
     return { state: emptyState(), withoutSession: false };
@@ -522,6 +525,14 @@ function patchDoc(d: Doc, patch: Partial<Doc>): Doc {
   return next;
 }
 
+/** `s` without these ids in its list of documents still being removed (AppState.removing). */
+function removed(s: AppState, ids: string[]): AppState {
+  if (!s.removing?.some((id) => ids.includes(id))) return s;
+  const { removing, ...rest } = s;
+  const left = removing.filter((id) => !ids.includes(id));
+  return left.length ? { ...rest, removing: left } : rest;
+}
+
 /** A document taken out of the library, to put back where it was (Undo). */
 export interface TakenDoc {
   doc: Doc;
@@ -613,7 +624,8 @@ export const actions = {
 
   /**
    * Take a document out of the library, notes and all, but keep its stored file and its copy in the library folder,
-   * so it can be put back as it was (putBack). purgeDoc deletes those once there is no way back.
+   * so it can be put back as it was (putBack). purgeDoc deletes those once there is no way back. The id goes in
+   * `removing` in the same save, so a page closed before purgeDoc is done leaves the next load's sweep a note of it.
    */
   takeDoc(id: string): TakenDoc | null {
     if (!state.docs.some((d) => d.id === id)) return null;
@@ -622,7 +634,7 @@ export const actions = {
       const index = s.docs.findIndex((d) => d.id === id);
       if (index < 0) return s;
       taken = { doc: s.docs[index], index, libraryId: s.libraryId };
-      return { ...s, docs: s.docs.filter((d) => d.id !== id) };
+      return { ...s, docs: s.docs.filter((d) => d.id !== id), removing: [...(s.removing ?? []).filter((x) => x !== id), id] };
     });
     return taken;
   },
@@ -635,14 +647,15 @@ export const actions = {
       if (!back) return s;
       const docs = s.docs.slice();
       docs.splice(Math.min(taken.index, docs.length), 0, taken.doc);
-      return { ...s, docs };
+      return { ...removed(s, [taken.doc.id]), docs };
     });
     return back;
   },
 
   /**
    * Delete the stored file, page texts and library folder copy of a document that is no longer in the library.
-   * Both start at once, so a page being closed has the best chance to finish them (sorting.ts sweeps up the rest).
+   * Both start at once, so a page being closed has the best chance to finish them. Only once both are done does the
+   * document leave `removing`: what a closed page did not finish, the next load's sweep does (sorting.ts).
    */
   async purgeDoc(id: string) {
     if (state.docs.some((d) => d.id === id)) return;
@@ -651,6 +664,12 @@ export const actions = {
       // Nothing is stored for demo documents.
       deleteDocData(id).catch(() => undefined),
     ]);
+    if (state.removing?.includes(id)) setState((s) => removed(s, [id]));
+  },
+
+  /** Take documents off the list of those being removed (AppState.removing): the sweep finished them, or they are back. */
+  forgetRemoving(ids: string[]) {
+    if (ids.length) setState((s) => removed(s, ids));
   },
 
   addNote(docId: string, note: Omit<Note, 'id' | 'createdAt'>) {
