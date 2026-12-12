@@ -218,6 +218,22 @@ function whileStoring<T>(fn: () => Promise<T>): Promise<T> {
   return locks ? locks.request(SORTING_LOCK, { mode: 'shared' }, fn) : fn();
 }
 
+/**
+ * Keep the sweep below away from stored files until the returned function is called: a removed document's file
+ * waits there while its removal can be undone. Closing the tab lets go too, and the next sweep clears that file.
+ */
+export function keepStoredFiles(): () => void {
+  const locks = typeof navigator !== 'undefined' ? navigator.locks : undefined;
+  let done = false;
+  let letGo = () => {
+    done = true;
+  };
+  void locks
+    ?.request(SORTING_LOCK, { mode: 'shared' }, () => (done ? undefined : new Promise<void>((r) => (letGo = r))))
+    .catch(() => undefined);
+  return () => letGo();
+}
+
 /** The documents saved by every tab, read straight from storage (a storage event may not have arrived yet). */
 function savedDocIds(): string[] {
   try {
@@ -369,6 +385,8 @@ export async function sortFiles(
           module,
           date: d.date,
           dateSource: d.dateSource,
+          ...(d.dateFound ? { dateFound: d.dateFound } : {}),
+          titleFound: d.titleFound,
           fileName: file.name,
           size: file.size,
           pages: ex.pageCount,

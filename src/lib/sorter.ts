@@ -3,7 +3,7 @@
  * Signals: module code in the file name, code or module name in the text,
  * topic keywords, and words from documents already filed in each module.
  */
-import type { DateSource, Doc, FileKind, Module, ModuleGuess, Settings } from '../state/types';
+import type { DateSource, Doc, FileKind, Found, Module, ModuleGuess, Settings } from '../state/types';
 import { addDays, fmtDate, mondayOf, parseDisplayDate, semesterWeek, toISO, weekStart } from './dates';
 import type { Extracted } from './extract';
 
@@ -22,7 +22,11 @@ export interface SortDecision {
   dateSource: DateSource;
   /** The semester week the date was read from ("W09", "L9", "week 9"); a calendar week ("KW45") is a fixed date. */
   dateWeek?: number;
+  /** Where in the file the date was read, and the text that gave it away (dates written in the file, weeks). */
+  dateFound?: Found;
   title: string;
+  /** Where in the file the title was read. */
+  titleFound: Found;
   reason: string;
   firstText: string;
 }
@@ -111,17 +115,28 @@ const CALENDAR_WEEK_RE = /(?:^|[^a-z])kw[ _-]?0?(\d{1,2})(?!\d)/i;
 const ISO_DATE_RE = /(20\d{2})[-_.](\d{2})[-_.](\d{2})/g;
 const CH_DATE_RE = /(\d{1,2})[./](\d{1,2})[./](20\d{2})/g;
 
+/** A date or week read in some text: what it says, where it starts in the text and how it is written there. */
+type Match = { index: number; text: string };
+
 /** The first real date written in the text; impossible ones (30 February, month 13) are skipped. */
-function findExplicitDate(s: string): string | null {
+function findExplicitDate(s: string): (Match & { iso: string }) | null {
   for (const m of s.matchAll(ISO_DATE_RE)) {
     const iso = parseDisplayDate(`${m[3]}/${m[2]}/${m[1]}`);
-    if (iso) return iso;
+    if (iso) return { iso, index: m.index, text: m[0] };
   }
   for (const m of s.matchAll(CH_DATE_RE)) {
     const iso = parseDisplayDate(`${m[1]}/${m[2]}/${m[3]}`);
-    if (iso) return iso;
+    if (iso) return { iso, index: m.index, text: m[0] };
   }
   return null;
+}
+
+/** A week token found by one of the week patterns, without the character before it ("_W09" -> "W09"), and its number. */
+function weekMatch(s: string, re: RegExp): (Match & { n: number }) | null {
+  const m = s.match(re);
+  if (!m || m.index === undefined) return null;
+  const text = /^[a-z]/i.test(m[0]) ? m[0] : m[0].slice(1);
+  return { n: Number(m[1]), index: m.index + m[0].length - text.length, text };
 }
 
 /** Monday of ISO calendar week n of a year, or null when that year has no such week. */
@@ -132,34 +147,45 @@ function isoWeekMonday(year: number, n: number): string | null {
   return addDays(monday, 3).startsWith(`${year}-`) ? monday : null;
 }
 
-function decideDate(fileName: string, ex: Extracted, file: File, ctx: SortContext): { date: string; why: string; source: DateSource; week?: number } {
+type DateDecision = { date: string; why: string; source: DateSource; week?: number; found?: Found };
+
+function decideDate(fileName: string, ex: Extracted, file: File, ctx: SortContext): DateDecision {
   const { settings, today } = ctx;
   if (settings.dateFrom === 'file') {
     return { date: toISO(new Date(file.lastModified || Date.now())), why: 'using the file date', source: 'file' };
   }
   const head = `${fileName} ${ex.heading ?? ''}`;
-  const explicit = findExplicitDate(head) ?? findExplicitDate(ex.pages[0]?.slice(0, 400) ?? '');
-  if (explicit) return { date: explicit, why: `dated ${fmtDate(explicit)}`, source: 'explicit' };
+  /** Where a match in `head` was: the file name, or the heading (and where the heading was read). */
+  const inHead = (m: Match): Found =>
+    m.index < fileName.length ? { in: 'fileName', text: m.text } : { ...(ex.headingIn ?? { in: 'heading' }), text: m.text };
+  const named = findExplicitDate(head);
+  if (named) return { date: named.iso, why: `dated ${fmtDate(named.iso)}`, source: 'explicit', found: inHead(named) };
+  const written = findExplicitDate(ex.pages[0]?.slice(0, 400) ?? '');
+  if (written) {
+    // The start of the first page (or slide) of text.
+    const found: Found = ex.kind === 'PPTX' ? { in: 'slide', page: 1, text: written.text } : { in: 'page', page: 1, text: written.text };
+    return { date: written.iso, why: `dated ${fmtDate(written.iso)}`, source: 'explicit', found };
+  }
 
   if (settings.semesterStart) {
     const weeks = settings.semesterWeeks || 14;
     // A week inside the semester: today when it is the current week, else that week's Monday.
     const inWeek = (week: number) => (semesterWeek(today, settings.semesterStart) === week ? today : weekStart(week, settings.semesterStart));
-    const wk = head.match(WEEK_RE) ?? head.match(LECTURE_RE);
+    const wk = weekMatch(head, WEEK_RE) ?? weekMatch(head, LECTURE_RE);
     if (wk) {
-      const n = Number(wk[1]);
-      if (n >= 1 && n <= weeks) return { date: inWeek(n), why: `it's from week ${n}`, source: 'week', week: n };
+      const n = wk.n;
+      if (n >= 1 && n <= weeks) return { date: inWeek(n), why: `it's from week ${n}`, source: 'week', week: n, found: inHead(wk) };
     }
-    const kw = head.match(CALENDAR_WEEK_RE);
+    const kw = weekMatch(head, CALENDAR_WEEK_RE);
     if (kw) {
-      const n = Number(kw[1]);
+      const n = kw.n;
       const startYear = Number(settings.semesterStart.slice(0, 4));
       // A semester can run over New Year, so KW 2 may belong to the year after the start.
       for (const year of [startYear, startYear + 1]) {
         const monday = isoWeekMonday(year, n);
         if (!monday) continue;
         const week = semesterWeek(monday, settings.semesterStart);
-        if (week >= 1 && week <= weeks) return { date: inWeek(week), why: `it's from calendar week ${n}`, source: 'calendarWeek' };
+        if (week >= 1 && week <= weeks) return { date: inWeek(week), why: `it's from calendar week ${n}`, source: 'calendarWeek', found: inHead(kw) };
       }
     }
   }
@@ -294,14 +320,18 @@ export function decide(file: File, ex: Extracted, ctx: SortContext): SortDecisio
   const second = scored[1]?.score ?? 0;
   const confident = !!best && best.score >= AUTO_THRESHOLD && best.score - second >= AUTO_MARGIN;
 
-  const { date, why: dateWhy, source: dateSource, week: dateWeek } = decideDate(file.name, ex, file, ctx);
+  const { date, why: dateWhy, source: dateSource, week: dateWeek, found: dateFound } = decideDate(file.name, ex, file, ctx);
 
   // Settings > "Title comes from" decides for every file, placed or not; Sort Review shows the file name beside it.
   // Markdown is read again here, so a code fence, front matter or a table row never becomes the title.
   const md = ex.kind === 'MD' ? markdownProse(ex.pages) : null;
-  const rawHeading = md ? (sensibleTitle(md.heading) ?? sensibleTitle(md.frontTitle) ?? sensibleTitle(md.lines[0])) : ex.heading;
+  const mdHeading = md ? sensibleTitle(md.heading) : null;
+  const mdFront = md && !mdHeading ? sensibleTitle(md.frontTitle) : null;
+  const rawHeading = md ? (mdHeading ?? mdFront ?? sensibleTitle(md.lines[0])) : ex.heading;
+  const headingIn: Found = md ? { in: mdHeading ? 'heading' : mdFront ? 'frontMatter' : 'firstLine' } : (ex.headingIn ?? { in: 'heading' });
   const heading = ctx.settings.titleFrom === 'heading' && rawHeading ? sensibleTitle(cleanHeading(rawHeading, modules)) : null;
   const title = heading ?? titleFromFileName(file.name, modules);
+  const titleFound: Found = heading ? headingIn : { in: 'fileName' };
 
   const page1 = ex.pages.find((p) => p.trim()) ?? '';
   const rawLines = page1.split('\n').map((l) => l.trim());
@@ -339,7 +369,18 @@ export function decide(file: File, ex: Extracted, ctx: SortContext): SortDecisio
     reason = 'No module code in the file name and nothing I recognised inside.';
   }
 
-  return { module: confident ? best!.m.code : null, guesses, date, dateSource, ...(dateWeek ? { dateWeek } : {}), title, reason, firstText };
+  return {
+    module: confident ? best!.m.code : null,
+    guesses,
+    date,
+    dateSource,
+    ...(dateWeek ? { dateWeek } : {}),
+    ...(dateFound ? { dateFound } : {}),
+    title,
+    titleFound,
+    reason,
+    firstText,
+  };
 }
 
 export function kindLabel(kind: FileKind): string {

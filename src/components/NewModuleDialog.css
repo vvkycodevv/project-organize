@@ -1,0 +1,96 @@
+/* New module dialog (Sort Review "New module…", Dashboard "Add module") */
+.module-dialog__form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  margin-top: 4px;
+  color: var(--color-text);
+}
+.module-dialog__code {
+  font-family: var(--font-mono);
+  font-weight: 600;
+  font-variation-settings: normal;
+  font-size: 13px;
+}
+/* --danger is under 4.5:1 on the dialog's surface in the dark theme; the error-text tone is not */
+.module-dialog .field__error {
+  color: var(--danger-text);
+}
+
+.module-dialog__colours {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.module-dialog__colours > legend {
+  /* A legend sits on the fieldset's edge by default; here it is a label like the others */
+  float: left;
+  width: 100%;
+  margin-bottom: 8px;
+  padding: 0;
+}
+.module-dialog__swatches {
+  display: flex;
+  gap: 6px;
+  clear: both;
+}
+/* Each colour is a radio button drawn as a dot; a check mark shows the chosen one (not colour alone).
+   On a phone the hit areas narrow a little so the eight colours stay on one line. */
+.module-dialog__swatch {
+  position: relative;
+  display: flex;
+  flex: 0 1 36px;
+  min-width: 30px;
+  height: 36px;
+  align-items: center;
+  justify-content: center;
+}
+.module-dialog__radio {
+  appearance: none;
+  width: 28px;
+  height: 28px;
+  margin: 0;
+  border-radius: 50%;
+  /* A rim a shade darker than the colour, so the pale ones keep an edge on paper (box-shadow is the focus ring's) */
+  border: 1px solid color-mix(in oklab, var(--swatch) 78%, black);
+  background: var(--swatch);
+  cursor: pointer;
+  transition: transform 120ms var(--ease-out);
+}
+.module-dialog__radio:hover {
+  transform: scale(1.1);
+}
+.module-dialog__radio:active {
+  transform: scale(0.94);
+}
+.module-dialog__swatch:has(:checked)::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 16px;
+  height: 16px;
+  /* Ink on the light palette colours, in both themes */
+  background: #1e1a16;
+  mask: url('../assets/icons/check.svg') center / contain no-repeat;
+  pointer-events: none;
+}
+
+@media (forced-colors: active) {
+  .module-dialog__radio {
+    forced-color-adjust: none;
+    border: 1px solid CanvasText;
+  }
+  .module-dialog__radio:checked {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+  .module-dialog__swatch:has(:checked)::after {
+    forced-color-adjust: none;
+    background: #000;
+  }
+}

@@ -16,7 +16,7 @@ import {
 import { actions, byAddedDesc, DEFAULT_SETTINGS, getState, useStore } from '../state/store';
 import type { AppState, Module, Settings as AppSettings } from '../state/types';
 import { getUi, setUi, showToast, useCornerOwl } from '../state/ui';
-import { cleanCode, cycleColor, nextModuleColor, suggestCode } from '../lib/modules';
+import { cleanCode, cycleColor, firstFreeCode, moduleCodeError, moduleNameError, nextModuleColor, suggestCode } from '../lib/modules';
 import './Settings.css';
 import { Icon } from '../components/Icon';
 
@@ -204,7 +204,7 @@ function ModulesCard({ modules }: { modules: Module[] }) {
     setAdding(false);
   };
 
-  const codesExcept = (code: string | null) => modules.filter((m) => m.code !== code).map((m) => m.code);
+  const othersThan = (code: string | null) => modules.filter((m) => m.code !== code);
 
   return (
     <Card title="Modules" className="settings__card--modules">
@@ -215,7 +215,7 @@ function ModulesCard({ modules }: { modules: Module[] }) {
               // Keyed by place, not code: a code change from another tab keeps the editor and what was typed.
               key={`editor-${i}`}
               initial={m}
-              taken={codesExcept(m.code)}
+              others={othersThan(m.code)}
               onCancel={() => close(m.code)}
               onSave={(_, changed) => {
                 const code = changed.code ?? m.code;
@@ -266,7 +266,7 @@ function ModulesCard({ modules }: { modules: Module[] }) {
         )}
         {adding && (
           <ModuleEditor
-            taken={codesExcept(null)}
+            others={othersThan(null)}
             usedColors={modules.map((m) => m.color)}
             onCancel={() => close('+add')}
             onSave={(m) => {
@@ -294,26 +294,20 @@ function ModulesCard({ modules }: { modules: Module[] }) {
   );
 }
 
-/** The first of M1, M2, M3… that no other module uses. */
-function firstFreeCode(taken: string[]): string {
-  let n = 1;
-  while (taken.includes(`M${n}`)) n += 1;
-  return `M${n}`;
-}
-
 /**
  * Inline row editor for "Edit" and "+ Add module". A field the student leaves alone shows the module as
  * stored, so a change saved in another tab shows here, and Save only writes the fields changed here.
  */
 function ModuleEditor({
   initial,
-  taken,
+  others,
   usedColors = [],
   onSave,
   onCancel,
 }: {
   initial?: Module;
-  taken: string[];
+  /** The other modules, whose codes are taken. */
+  others: Module[];
   usedColors?: string[];
   /** The module as saved here, and the fields this editor changed (every field of a new module). */
   onSave: (m: Module, changed: Partial<Module>) => void;
@@ -328,6 +322,7 @@ function ModuleEditor({
   const nameRef = useRef<HTMLInputElement>(null);
   const codeRef = useRef<HTMLInputElement>(null);
   const msgId = useId();
+  const taken = others.map((m) => m.code);
   // Names without Latin letters or digits ("数学") give no code: an edited module keeps its own,
   // a new one gets the first free M1, M2…
   const suggestion = suggestCode(name, taken) || initial?.code || firstFreeCode(taken);
@@ -337,13 +332,13 @@ function ModuleEditor({
     nameRef.current?.focus();
   }, []);
 
-  const duplicate = (c: string) => (c && taken.includes(c) ? `${c} is already used by another module.` : undefined);
+  const duplicate = (c: string) => moduleCodeError(c, others);
 
   const save = (e: FormEvent) => {
     e.preventDefault();
     const n = name.trim();
     const c = code || suggestion;
-    const next = { name: n ? undefined : 'Add a name for this module.', code: duplicate(code) };
+    const next = { name: moduleNameError(n), code: duplicate(code) };
     setErrors(next);
     if (next.name) return nameRef.current?.focus();
     if (next.code) return codeRef.current?.focus();

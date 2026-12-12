@@ -20,8 +20,25 @@ export interface ModuleGuess {
   score: number; // 0..1
 }
 
-/** 'week': a semester week or lecture number ("W09", "L9"); 'calendarWeek': an ISO calendar week ("KW45"). */
-export type DateSource = 'explicit' | 'week' | 'calendarWeek' | 'file' | 'drop';
+/**
+ * 'week': a semester week or lecture number ("W09", "L9"); 'calendarWeek': an ISO calendar week ("KW45").
+ * 'set': the student set the date by hand since.
+ */
+export type DateSource = 'explicit' | 'week' | 'calendarWeek' | 'file' | 'drop' | 'set';
+
+/**
+ * Where in a file the sorter read a title or a date: its name, page or slide n, the first heading or the
+ * first line of text, or the title in a Markdown file's front matter.
+ */
+export type FoundIn = 'fileName' | 'page' | 'slide' | 'heading' | 'firstLine' | 'frontMatter';
+
+export interface Found {
+  in: FoundIn;
+  /** Page or slide number ('page', 'slide'). */
+  page?: number;
+  /** The text that gave the date away, as written in the file ("W09", "KW45", "2026-11-03"). */
+  text?: string;
+}
 
 export interface Doc {
   id: string;
@@ -33,6 +50,13 @@ export interface Doc {
   date: string;
   /** Where the sorter found the date; 'drop' = none found, the drop day stands in. */
   dateSource?: DateSource;
+  /**
+   * Where in the file the date was read (dates written in the file, semester and calendar weeks). Unset for documents
+   * sorted before this was recorded, and once the student sets the date.
+   */
+  dateFound?: Found;
+  /** Where in the file the title was read. Unset for documents sorted before this was recorded, and once the student renames it. */
+  titleFound?: Found;
   fileName: string;
   size: number; // bytes
   pages: number;

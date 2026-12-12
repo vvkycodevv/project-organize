@@ -8,7 +8,7 @@ import { SpeechBubble } from '../components/SpeechBubble';
 import { dateError, fmtDate, parseDisplayDate, parseWeeks, SEMESTER_YEARS } from '../lib/dates';
 import { usePrefersReducedMotion } from '../lib/usePrefersReducedMotion';
 import { ROUTE_FOCUS, useRouteFocus, useScreenTitle } from '../lib/useScreenFocus';
-import { cleanCode, cycleColor, nextModuleColor, suggestCode } from '../lib/modules';
+import { cleanCode, cycleColor, moduleCodeError, moduleNameError, nextModuleColor, suggestCode } from '../lib/modules';
 import { actions, getState, uid, useStore } from '../state/store';
 import { signOut } from '../state/account';
 import {
@@ -337,16 +337,13 @@ function initialRows(): Row[] {
 function checkRows(rows: Row[]) {
   const errors: RowErrors = {};
   const filled = rows.filter((r) => r.name.trim() || r.code);
-  const owner = new Map<string, string>();
-  for (const r of filled) {
-    if (!r.name.trim()) (errors[r.id] ??= {}).name = 'Add a name for this module.';
-    if (!r.code) continue;
-    if (owner.has(r.code)) {
-      const by = owner.get(r.code);
-      (errors[r.id] ??= {}).code = `${r.code} is already used${by ? ` by ${by}` : ''}. Codes must be unique.`;
-    } else owner.set(r.code, r.name.trim());
-  }
-  const taken = new Set(owner.keys());
+  filled.forEach((r, i) => {
+    // A code typed twice is an error on the later row, naming the row that has it first.
+    const name = moduleNameError(r.name);
+    const code = moduleCodeError(r.code, filled.slice(0, i));
+    if (name || code) errors[r.id] = { ...(name ? { name } : {}), ...(code ? { code } : {}) };
+  });
+  const taken = new Set(filled.map((r) => r.code).filter(Boolean));
   const suggested: Record<string, string> = {};
   const modules: Module[] = filled.map((r, i) => {
     let code = r.code;

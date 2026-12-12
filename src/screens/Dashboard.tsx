@@ -5,9 +5,11 @@ import { Button, ButtonLink } from '../components/Button';
 import { DocumentCard } from '../components/DocumentCard';
 import { DropZone } from '../components/DropZone';
 import { ModuleChip } from '../components/ModuleChip';
+import { NewModuleDialog } from '../components/NewModuleDialog';
 import { addDays, dayOfWeek, fmtDate, mondayOf, parseISO, plural, semesterStatus, semesterWeek, WEEKDAYS_SHORT } from '../lib/dates';
 import { activeModules, byAddedDesc, filedDocs, unsortedDocs, useAppState, useToday } from '../state/store';
 import type { Doc } from '../state/types';
+import { showToast } from '../state/ui';
 import { eatFiles } from '../app/dropFlow';
 import './Dashboard.css';
 import { Icon } from '../components/Icon';
@@ -40,6 +42,22 @@ export function Dashboard({ active, onPickFiles }: { active: boolean; onPickFile
   // the "Drop documents" button that takes its place instead of falling back to the top of the page.
   const dropRef = useRef<HTMLButtonElement>(null);
   const pickedFromEmpty = useRef(false);
+  // "Add module": another subject after setup, without going through Settings.
+  const [adding, setAdding] = useState(false);
+  const addDialog = (
+    <NewModuleDialog
+      open={adding}
+      onClose={() => setAdding(false)}
+      description="Files you drop from now on can be sorted into it"
+      onAdded={(m) => showToast({ text: `${m.name} added as ${m.code}` }, 4000)}
+    />
+  );
+  const addButton = (className: string) => (
+    <button type="button" className={className} onClick={() => setAdding(true)}>
+      <Icon name="plus" />
+      Add module
+    </button>
+  );
   useLayoutEffect(() => {
     if (isEmpty || !pickedFromEmpty.current) return;
     pickedFromEmpty.current = false;
@@ -77,14 +95,12 @@ export function Dashboard({ active, onPickFiles }: { active: boolean; onPickFile
                   <ModuleChip code={m.code} label="0 docs" color={m.color} />
                 </Link>
               ))}
-              {!modules.length && (
-                <Link className="text-link" to="/settings">
-                  Add your modules in Settings
-                </Link>
-              )}
+              {addButton('dash__chip-add')}
             </div>
           )}
+          {allArchived && <div className="dash__chips">{addButton('dash__chip-add')}</div>}
         </section>
+        {addDialog}
       </div>
     );
   }
@@ -138,7 +154,9 @@ export function Dashboard({ active, onPickFiles }: { active: boolean; onPickFile
               </Link>
             );
           })}
+          {addButton('dash__module-add')}
         </div>
+        {addDialog}
       </section>
 
       <div className="dash__bottom">

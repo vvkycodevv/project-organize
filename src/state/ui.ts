@@ -6,11 +6,24 @@ export interface Toast {
   id: number;
   text: string;
   actionLabel?: string;
+  /** The action opens this screen… */
   actionTo?: string;
   /** Navigation state for the action (the Timeline opens on `{ week }`). */
   actionState?: unknown;
+  /** …or runs this instead (Undo). */
+  onAction?: () => void;
+  /**
+   * Runs once when the toast goes without its action used: dismissed, timed out, replaced by another toast, closed
+   * because the student left the screen or the page, or the library was replaced. Ends what the action could undo.
+   */
+  onExpire?: () => void;
   /** No countdown: stays until used, dismissed, replaced or the student leaves the screen. */
   sticky?: boolean;
+}
+
+/** A toast's action button: one that opens a screen or one that runs a callback. */
+export function hasToastAction(t: Pick<Toast, 'actionLabel' | 'actionTo' | 'onAction'>): boolean {
+  return !!t.actionLabel && (!!t.actionTo || !!t.onAction);
 }
 
 export type OverlayPhase = 'none' | 'hungry' | 'eating';
@@ -36,10 +49,15 @@ let s: UiState = {
   overlayKinds: [],
 };
 const listeners = new Set<() => void>();
+/** The toast whose action was used: it does not expire when it goes. */
+let usedToast = 0;
 export function setUi(patch: Partial<UiState> | ((st: UiState) => Partial<UiState>)) {
   const p = typeof patch === 'function' ? patch(s) : patch;
+  const before = s.toast;
   s = { ...s, ...p };
   listeners.forEach((l) => l());
+  // However a toast goes (hidden, timed out, replaced), what its action could undo ends with it.
+  if (before && before.id !== s.toast?.id && before.id !== usedToast) before.onExpire?.();
 }
 export function getUi() {
   return s;
@@ -73,7 +91,7 @@ const startToastTimer = (ms: number) => {
  * keyboard and screen-reader users can reach it (F8) without racing a timer; the shell closes it
  * when the student moves to another screen.
  */
-export function showToast(t: Omit<Toast, 'id' | 'sticky'>, ms = t.actionLabel && t.actionTo ? Infinity : 9000) {
+export function showToast(t: Omit<Toast, 'id' | 'sticky'>, ms = hasToastAction(t) ? Infinity : 9000) {
   window.clearTimeout(toastTimer);
   toastMs = ms;
   setUi({ toast: { ...t, id: ++toastId, sticky: !Number.isFinite(ms) } });
@@ -87,9 +105,18 @@ export function showToast(t: Omit<Toast, 'id' | 'sticky'>, ms = t.actionLabel &&
 export function emptyFolderDropped() {
   showToast({ text: 'Nothing to sort in that folder' });
 }
-export function hideToast() {
+/** Close the toast. `used`: its action was used, so it does not expire (see Toast.onExpire). */
+export function hideToast(used = false) {
   window.clearTimeout(toastTimer);
+  if (used && s.toast) usedToast = s.toast.id;
   setUi({ toast: null });
+}
+
+// A page that is closed or put away (back-forward cache) ends the toast's undo, so nothing waits on a page that may not come back.
+if (typeof window !== 'undefined') {
+  window.addEventListener('pagehide', () => {
+    if (s.toast?.onExpire) hideToast();
+  });
 }
 /** Hover or keyboard focus keeps the toast open; leaving restarts the countdown. */
 export function pauseToast() {
