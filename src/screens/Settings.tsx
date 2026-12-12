@@ -3,7 +3,7 @@ import { Button } from '../components/Button';
 import { Field, Input } from '../components/Input';
 import { SegmentedToggle } from '../components/ViewToggle';
 import { dateError, fmtDate, parseDisplayDate, parseWeeks, plural, SEMESTER_YEARS } from '../lib/dates';
-import { SEMESTER_NAME_ERROR, SEMESTER_NAME_HINT, SEMESTER_NAME_LABEL } from '../lib/semester';
+import { SEMESTER_NAME_ERROR, SEMESTER_NAME_HINT, SEMESTER_NAME_LABEL, SEMESTER_START_ERROR, SEMESTER_START_HINT } from '../lib/semester';
 import {
   allowLibraryAgain,
   connectLibrary,
@@ -160,7 +160,8 @@ function SemesterCard({ settings }: { settings: AppSettings }) {
         label="Semester start date"
         value={settings.semesterStart ? fmtDate(settings.semesterStart) : ''}
         placeholder="dd/mm/yyyy"
-        validate={(v) => (!v ? 'Enter the first day of the semester.' : dateError(v, SEMESTER_YEARS))}
+        hint={SEMESTER_START_HINT}
+        validate={(v) => (!v ? SEMESTER_START_ERROR : dateError(v, SEMESTER_YEARS))}
         normalize={(v) => fmtDate(parseDisplayDate(v, SEMESTER_YEARS)!)}
         onSave={(v) => {
           // Files dated by their week number ("W09") move with the corrected start, so they stay in their week.

@@ -104,6 +104,11 @@
 .setup__span-note {
   grid-column: 1 / -1;
 }
+/* Dates that give more weeks than most semesters have: the line asks for a second look, in full ink
+   rather than muted (not red: nothing is wrong yet, and Continue still works). */
+.setup__span-note--check {
+  color: var(--color-text);
+}
 /* The narrowest phones have no room for a date beside the weeks: one under the other */
 @media (max-width: 359px) {
   .setup__span {

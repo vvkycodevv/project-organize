@@ -6,7 +6,17 @@ import { BrandBar } from '../components/TopBar';
 import { Owl, type OwlMood } from '../components/Owl/Owl';
 import { SpeechBubble } from '../components/SpeechBubble';
 import { dateError, fmtDate, parseDisplayDate, parseWeeks, plural, SEMESTER_YEARS } from '../lib/dates';
-import { readSemesterEnd, SEMESTER_NAME_ERROR, SEMESTER_NAME_HINT, SEMESTER_NAME_LABEL } from '../lib/semester';
+import {
+  longSemesterAnnouncement,
+  longSemesterNote,
+  readSemesterEnd,
+  SEMESTER_END_LABEL,
+  SEMESTER_NAME_ERROR,
+  SEMESTER_NAME_HINT,
+  SEMESTER_NAME_LABEL,
+  SEMESTER_START_ERROR,
+  SEMESTER_START_HINT,
+} from '../lib/semester';
 import { usePrefersReducedMotion } from '../lib/usePrefersReducedMotion';
 import { ROUTE_FOCUS, useRouteFocus, useScreenTitle } from '../lib/useScreenFocus';
 import { cleanCode, cycleColor, nextModuleColor, suggestCode } from '../lib/modules';
@@ -158,12 +168,13 @@ type SemesterKey = keyof SemesterDraft;
 type SemesterField = { key: SemesterKey; label: string; placeholder?: string; autoComplete: string; numeric?: boolean; hint?: string; optional?: true };
 
 const WEEKS_FIELD: SemesterField = { key: 'weeks', label: 'Weeks in the semester', placeholder: 'e.g. 14', autoComplete: 'off', numeric: true };
-const END_FIELD: SemesterField = { key: 'end', label: 'End date (optional)', placeholder: 'dd/mm/yyyy', autoComplete: 'off', optional: true };
+/** The last day of lectures, not the official end of the semester (see SEMESTER_END_LABEL); the key stays `end`. */
+const END_FIELD: SemesterField = { key: 'end', label: SEMESTER_END_LABEL, placeholder: 'dd/mm/yyyy', autoComplete: 'off', optional: true };
 /** In the order they are shown and checked. The weeks and the end date share a row (an end date gives the weeks). */
 const SEMESTER_FIELDS: SemesterField[] = [
   { key: 'university', label: 'University', placeholder: 'e.g. HSLU', autoComplete: 'organization' },
   { key: 'semesterName', label: SEMESTER_NAME_LABEL, placeholder: 'e.g. Autumn 2026', autoComplete: 'off', hint: SEMESTER_NAME_HINT },
-  { key: 'start', label: 'Semester start date', placeholder: 'dd/mm/yyyy', autoComplete: 'off' },
+  { key: 'start', label: 'Semester start date', placeholder: 'dd/mm/yyyy', autoComplete: 'off', hint: SEMESTER_START_HINT },
   WEEKS_FIELD,
   END_FIELD,
 ];
@@ -183,7 +194,7 @@ function semesterError(key: SemesterKey, values: SemesterDraft): string | undefi
     if (values.end.trim()) return undefined;
     return !v ? 'Enter how many weeks the semester has.' : parseWeeks(v) ? undefined : 'Use a whole number from 1 to 30, for example 14.';
   }
-  if (!v) return 'Enter the first day of the semester.';
+  if (!v) return SEMESTER_START_ERROR;
   return dateError(v, SEMESTER_YEARS) ?? undefined;
 }
 
@@ -260,17 +271,18 @@ function SemesterStep() {
       next.end = '';
       if (values.end.trim()) {
         setEndCleared(true);
-        setAnnounce('End date cleared.');
+        setAnnounce('Last day of lectures cleared.');
       }
     }
     if (key === 'end') setEndCleared(false);
     // A start and an end date give the weeks: the weeks field follows them while both are dates.
-    const weeks = weeksFromEnd(next);
-    if (weeks !== null) {
-      next.weeks = String(weeks);
-      if (weeks !== weeksFromEnd(values)) {
+    const dates = readSemesterEnd(next.start, next.end);
+    if (dates.kind === 'date' && dates.weeks !== null) {
+      next.weeks = String(dates.weeks);
+      if (dates.weeks !== weeksFromEnd(values)) {
         glowWeeks();
-        setAnnounce(`Weeks in the semester set to ${weeks}.`);
+        // More weeks than most semesters have: likely an official semester date, said along with the count.
+        setAnnounce(dates.long ? longSemesterAnnouncement(dates.weeks) : `Weeks in the semester set to ${dates.weeks}.`);
       }
     }
     setValues(next);
@@ -329,16 +341,20 @@ function SemesterStep() {
   // The line under the weeks and the end date: what to fix, else how the weeks come about.
   const spanError = errors.end ?? errors.weeks;
   const end = readSemesterEnd(values.start, values.end);
+  // Dates that give more weeks than most semesters have: the line asks for a second look (it doesn't stop Continue).
+  const longWeeks = end.kind === 'date' && end.long;
   const spanHint =
     end.kind === 'date' && end.weeks !== null
-      ? `That makes ${plural(end.weeks, 'week')}, counting the first and the last week. ${LATER_IN_SETTINGS}`
+      ? longWeeks
+        ? longSemesterNote(end.weeks)
+        : `That makes ${plural(end.weeks, 'week')}, counting the first and the last week. ${LATER_IN_SETTINGS}`
       : end.kind === 'date'
         ? `${values.start.trim() ? 'Check' : 'Fill in'} the start date above to count the weeks`
         : end.kind === 'error'
-          ? "We'll count the weeks from the start date to the end date"
+          ? "We'll count the weeks from the first to the last day of lectures"
           : endCleared
-            ? `End date cleared, so the weeks you typed are used. ${LATER_IN_SETTINGS}`
-            : `Not sure? Give the end date instead. ${LATER_IN_SETTINGS}`;
+            ? `Last day of lectures cleared, so the weeks you typed are used. ${LATER_IN_SETTINGS}`
+            : `Not sure? Give the last day of lectures instead. ${LATER_IN_SETTINGS}`;
 
   return (
     <>
@@ -362,7 +378,7 @@ function SemesterStep() {
                 {spanError}
               </p>
             ) : (
-              <p key="hint" className="field__hint setup__span-note" id={spanNoteId}>
+              <p key="hint" className={`field__hint setup__span-note${longWeeks ? ' setup__span-note--check' : ''}`} id={spanNoteId}>
                 {spanHint}
               </p>
             )}
