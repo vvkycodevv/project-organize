@@ -88,7 +88,8 @@
 }
 
 .sort-review__file {
-  flex: 0 1 240px;
+  /* 240 in Figma; the title column needs the room more now that it says where the title came from */
+  flex: 0 1 208px;
   min-width: 100px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -101,7 +102,7 @@
    centred on the 44px fields beside it, with room around the name for the focus ring. The negative
    margins keep it in line with the File label above. */
 .sort-review__row > .sort-review__file {
-  flex-basis: 252px;
+  flex-basis: 220px;
   margin: 10px -6px;
   padding: 0 6px;
   line-height: 24px;
@@ -139,19 +140,51 @@
   width: 150px;
 }
 .sort-review__title {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
   flex: 1 1 0;
   min-width: 80px;
 }
-.sort-review__action,
-.sort-review__row .sort-review__action {
+/* Confirm or Save, and Remove under it */
+.sort-review__actions {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
   flex: 0 0 95px;
   width: 95px;
+}
+.sort-review__action,
+.sort-review__row .sort-review__action {
+  width: 95px;
   padding-inline: 12px;
+}
+.sort-review__remove {
+  min-height: 24px;
+  padding: 2px 6px;
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+  font-weight: 600;
+  /* Muted alone drops under 4.5:1 on the tinted and selected rows */
+  color: var(--color-text-muted-strong);
+}
+.sort-review__remove:hover {
+  color: var(--danger-text);
+  text-decoration: underline;
 }
 .sort-review__error {
   font-size: 12px;
   /* --danger is under 4.5:1 on the tinted unsorted rows */
   color: var(--danger-text);
+}
+/* Where the owl took the date and title from */
+.sort-review__note {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--color-text-muted-strong);
+  /* No word left alone on a second line ("… You can rename / it.") */
+  text-wrap: pretty;
 }
 
 /* Filing Preview (66:2481) */
@@ -356,6 +389,12 @@
 @container review-list (max-width: 540px) {
   .sort-review__row > .sort-review__title {
     flex: 1 1 100%;
+  }
+  /* Confirm or Save with Remove beside it, on a line of their own */
+  .sort-review__row > .sort-review__actions {
+    flex: 1 1 100%;
+    flex-direction: row;
+    gap: 12px;
   }
 }
 

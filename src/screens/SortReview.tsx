@@ -4,13 +4,15 @@ import { DocPreview } from '../components/DocPreview';
 import { Input } from '../components/Input';
 import { ModuleChip } from '../components/ModuleChip';
 import { ModuleSelect } from '../components/ModuleSelect';
+import { NewModuleDialog } from '../components/NewModuleDialog';
 import { Owl } from '../components/Owl/Owl';
 import { DATE_FORMAT_HINT, fmtDate, parseDisplayDate, plural, readDate, weekOfMost } from '../lib/dates';
 import { writeToLibrary } from '../lib/library';
 import { kindLabel, plainMarkdownLine } from '../lib/sorter';
-import { reasonForDate } from './doc/reason';
+import { dateNote, reasonForDate, titleNote } from './doc/reason';
+import { removeWithUndo } from '../state/removal';
 import { useSorting, type SortJob } from '../state/sorting';
-import { actions, findModule, moduleColor, suggestedDocs, unsortedDocs, useAppState, DEFAULT_SETTINGS } from '../state/store';
+import { actions, docById, findModule, getState, moduleColor, suggestedDocs, unsortedDocs, useAppState, DEFAULT_SETTINGS } from '../state/store';
 import { owlNotSure, showToast, useCornerOwl } from '../state/ui';
 import { revealFiled } from '../app/dropFlow';
 import type { AppState, Doc, Module, ModuleGuess } from '../state/types';
@@ -34,6 +36,10 @@ function initialDraft(doc: Doc): Draft {
   return { module: null, date: hasFoundDate(doc) ? fmtDate(doc.date) : '', title: doc.title };
 }
 
+/** The usual double-click time (Windows and macOS default). */
+const DOUBLE_CLICK_MS = 500;
+
+const fileId = (docId: string) => `sort-review-file-${docId}`;
 const selectId = (docId: string) => `sort-review-module-${docId}`;
 const dateId = (docId: string) => `sort-review-date-${docId}`;
 const confirmId = (docId: string) => `sort-review-confirm-${docId}`;
@@ -47,6 +53,21 @@ function reviewOrder(jobs: SortJob[]) {
   const pos = new Map(jobs.map((j, i) => [j.docId, i]));
   return (a: Doc, b: Doc) =>
     b.droppedAt.localeCompare(a.droppedAt) || a.addedAt - b.addedAt || (pos.get(a.id) ?? -1) - (pos.get(b.id) ?? -1);
+}
+
+/**
+ * Where the date in the row's field came from ("Week 9, from W09 in the file name"), while the field still shows
+ * what the owl found; nothing once the student types another date.
+ */
+function dateHint(doc: Doc, draft: Draft): string | null {
+  const shown = draft.date.trim();
+  if (!initialDraft(doc).date) return !shown && doc.dateSource === 'drop' ? 'No date found in the file' : null;
+  return parseDisplayDate(shown) === doc.date ? dateNote(doc) : null;
+}
+
+/** Where the title came from ("Taken from page 1. You can rename it."), until the student renames it. */
+function titleHint(doc: Doc, draft: Draft): string | null {
+  return draft.title.trim() === doc.title ? titleNote(doc) : null;
 }
 
 /** A date is needed once the row has a module (suggested rows always have one). */
@@ -109,8 +130,12 @@ export function SortReview() {
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const [touched, setTouched] = useState<Record<string, boolean>>({});
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  // Filing removes the focused row; focus then moves to the row that takes its place, or to All clear.
+  /** The row whose "New module…" dialog is open. */
+  const [newFor, setNewFor] = useState<string | null>(null);
+  // Filing or removing takes the focused row away; focus then moves to the row that takes its place, or to All clear.
   const focusAfterFiling = useRef<string | null>(null);
+  /** When Remove last removed a file (the click's timeStamp). */
+  const removedAt = useRef(-Infinity);
   const [filedHere, setFiledHere] = useState(false);
   useEffect(() => {
     const id = focusAfterFiling.current;
@@ -159,16 +184,37 @@ export function SortReview() {
     void writeToLibrary({ ...doc, ...values, confirmed: true });
   };
 
-  /** Before rows are filed: the next row stays selected and gets focus (the one after, else the one before). */
-  const moveOnFrom = (ids: string[]) => {
+  /**
+   * Before rows are filed or removed: the next row stays selected and gets focus (the one after, else the one
+   * before), on its Confirm or module picker after filing, on its file name after a removal.
+   */
+  const moveOnFrom = (ids: string[], to: 'action' | 'file' = 'action') => {
     const gone = new Set(ids);
     const at = rows.findIndex((d) => gone.has(d.id));
     const next = rows.slice(at + 1).find((d) => !gone.has(d.id)) ?? rows.slice(0, at).reverse().find((d) => !gone.has(d.id));
     if (next) {
       setSelectedId(next.id);
-      focusAfterFiling.current = next.module ? confirmId(next.id) : selectId(next.id);
+      focusAfterFiling.current = to === 'file' ? fileId(next.id) : next.module ? confirmId(next.id) : selectId(next.id);
     }
     setFiledHere(true);
+  };
+
+  /**
+   * Remove: the file leaves the library (not only this list). The toast's Undo puts it back in its place, with
+   * what was typed in its row, and focus returns to it. The next row slides up at once, so the second click of a
+   * double-click would land on its Remove: that click is ignored (and a removal made while Undo is still offered
+   * joins the same Undo, removal.ts).
+   */
+  const removeRow = (doc: Doc, e: MouseEvent) => {
+    if (e.detail > 1 || e.timeStamp - removedAt.current < DOUBLE_CLICK_MS) return;
+    removedAt.current = e.timeStamp;
+    moveOnFrom([doc.id], 'file');
+    removeWithUndo(doc.id, {
+      onUndo: (d) => {
+        setSelectedId(d.id);
+        focusAfterFiling.current = fileId(d.id);
+      },
+    });
   };
 
   /** Point at what is missing: the module picker, else the date field with its message. */
@@ -265,7 +311,13 @@ export function SortReview() {
       e.preventDefault();
       fileRow(doc);
     },
+    onNew: () => {
+      setSelectedId(doc.id);
+      setNewFor(doc.id);
+    },
+    onRemove: (e: MouseEvent) => removeRow(doc, e),
   });
+  const newForDoc = rows.find((d) => d.id === newFor);
 
   return (
     <div className="page sort-review">
@@ -291,7 +343,7 @@ export function SortReview() {
                 <span className="sort-review__module">Module</span>
                 <span className="sort-review__date">Date</span>
                 <span className="sort-review__title">Title</span>
-                <span className="sort-review__action" />
+                <span className="sort-review__actions" />
               </div>
               {suggested.map((doc) => (
                 <ReviewRow
@@ -319,7 +371,7 @@ export function SortReview() {
                   <span className="sort-review__module">Module</span>
                   <span className="sort-review__date">Date</span>
                   <span className="sort-review__title">Title</span>
-                  <span className="sort-review__action" />
+                  <span className="sort-review__actions" />
                 </div>
               )}
               {unsorted.map((doc) => (
@@ -358,6 +410,17 @@ export function SortReview() {
           />
         )}
       </div>
+
+      <NewModuleDialog
+        open={!!newFor}
+        onClose={() => setNewFor(null)}
+        description={newForDoc ? `${newForDoc.fileName} goes in it` : 'Files you drop can be sorted into it'}
+        onAdded={(m) => {
+          // The new module is picked in the row, as picking an existing one would; focus returns to that picker.
+          const doc = docById(getState(), newFor ?? undefined);
+          if (doc) patch(doc, { module: m.code });
+        }}
+      />
     </div>
   );
 }
@@ -378,12 +441,35 @@ type RowProps = {
   onClick: () => void;
   onPut?: () => void;
   onSubmit: (e: FormEvent) => void;
+  /** "New module…" in the module picker. */
+  onNew: () => void;
+  onRemove: (e: MouseEvent) => void;
 };
 
 /** Review Row (44:1256 suggested, 44:1276 unsorted). Enter in any field confirms the row. */
-function ReviewRow({ doc, draft, modules, selected, previewed, unsorted, suggestion, showErrors, onPatch, onTouch, onClick, onPut, onSubmit }: RowProps) {
+function ReviewRow({
+  doc,
+  draft,
+  modules,
+  selected,
+  previewed,
+  unsorted,
+  suggestion,
+  showErrors,
+  onPatch,
+  onTouch,
+  onClick,
+  onPut,
+  onSubmit,
+  onNew,
+  onRemove,
+}: RowProps) {
   const error = showErrors ? dateError(draft) : null;
   const errId = `sort-review-date-err-${doc.id}`;
+  const dateNoteText = error ? null : dateHint(doc, draft);
+  const dateNoteId = `sort-review-date-note-${doc.id}`;
+  const titleNoteText = titleHint(doc, draft);
+  const titleNoteId = `sort-review-title-note-${doc.id}`;
   const offer = unsorted && suggestion && !draft.module && onPut ? suggestion : null;
   return (
     <form
@@ -395,6 +481,7 @@ function ReviewRow({ doc, draft, modules, selected, previewed, unsorted, suggest
       {/* The keyboard way to choose the row for the preview; the click reaches the row's own handler. */}
       <button
         type="button"
+        id={fileId(doc.id)}
         className="sort-review__file"
         title={doc.fileName}
         aria-label={`Show ${doc.fileName} in the preview`}
@@ -409,6 +496,7 @@ function ReviewRow({ doc, draft, modules, selected, previewed, unsorted, suggest
           modules={modules}
           value={draft.module}
           onChange={(code) => onPatch({ module: code })}
+          onNew={onNew}
           placeholder="Pick a module"
           aria-label={`Module for ${doc.fileName}`}
         />
@@ -434,7 +522,7 @@ function ReviewRow({ doc, draft, modules, selected, previewed, unsorted, suggest
           placeholder="dd/mm/yyyy"
           autoComplete="off"
           aria-label={`Date for ${doc.fileName}`}
-          aria-describedby={error ? errId : undefined}
+          aria-describedby={error ? errId : dateNoteText ? dateNoteId : undefined}
           invalid={!!error}
           onChange={(e) => onPatch({ date: e.target.value })}
           onBlur={onTouch}
@@ -444,18 +532,45 @@ function ReviewRow({ doc, draft, modules, selected, previewed, unsorted, suggest
             {error}
           </span>
         )}
+        {dateNoteText && (
+          <span className="sort-review__note" id={dateNoteId}>
+            {dateNoteText}
+          </span>
+        )}
       </div>
-      <Input
-        className="sort-review__title"
-        value={draft.title}
-        aria-label={`Title for ${doc.fileName}`}
-        autoComplete="off"
-        onChange={(e) => onPatch({ title: e.target.value })}
-      />
-      {/* Always enabled: pressing it with something missing points at the field that needs it. */}
-      <Button type="submit" variant="secondary" className="sort-review__action" id={unsorted ? undefined : confirmId(doc.id)}>
-        {unsorted ? 'Save' : 'Confirm'}
-      </Button>
+      <div className="sort-review__title">
+        <Input
+          value={draft.title}
+          aria-label={`Title for ${doc.fileName}`}
+          aria-describedby={titleNoteText ? titleNoteId : undefined}
+          autoComplete="off"
+          onChange={(e) => onPatch({ title: e.target.value })}
+        />
+        {titleNoteText && (
+          <span className="sort-review__note" id={titleNoteId}>
+            {titleNoteText}
+          </span>
+        )}
+      </div>
+      <div className="sort-review__actions">
+        {/* Always enabled: pressing it with something missing points at the field that needs it. */}
+        <Button type="submit" variant="secondary" className="sort-review__action" id={unsorted ? undefined : confirmId(doc.id)}>
+          {unsorted ? 'Save' : 'Confirm'}
+        </Button>
+        <button
+          type="button"
+          className="sort-review__remove"
+          aria-label={`Remove ${doc.fileName} from your library`}
+          title="Remove from your library"
+          onClick={(e: MouseEvent) => {
+            // Removing moves the selection on; the row's own click handler must not pull it back.
+            e.stopPropagation();
+            onRemove(e);
+          }}
+        >
+          Remove
+        </button>
+      </div>
     </form>
   );
 }

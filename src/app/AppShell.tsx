@@ -4,7 +4,7 @@ import { TopBar, type TopBarCurrent } from '../components/TopBar';
 import { APP_NAME } from '../config';
 import { actions, docById, findModule, useAppState, useStore } from '../state/store';
 import type { AppState } from '../state/types';
-import { clearOwlOverride, hideToast, pauseToast, resumeToast, useUi, type Toast } from '../state/ui';
+import { clearOwlOverride, hasToastAction, hideToast, pauseToast, resumeToast, useUi, type Toast } from '../state/ui';
 import { CornerOwl } from './CornerOwl';
 import { DropOverlay } from './DropOverlay';
 import { useRouteFocus } from '../lib/useScreenFocus';
@@ -191,14 +191,17 @@ function ToastHost() {
     return () => window.removeEventListener('keydown', onKey);
   }, [current]);
 
-  /** Close the toast; focus inside it goes back to where it came from instead of dropping to the page. */
-  const close = () => {
+  /**
+   * Close the toast; focus inside it goes back to where it came from instead of dropping to the page.
+   * `used`: closed by its action, so what the action could undo does not end (Toast.onExpire).
+   */
+  const close = (used = false) => {
     if (toastRef.current?.contains(document.activeElement)) {
       const back = returnTo.current;
       (back?.isConnected ? back : document.getElementById('main'))?.focus({ preventScroll: true });
     }
     returnTo.current = null;
-    hideToast();
+    hideToast(used);
   };
 
   // Room for the corner owl: decided when the toast appears and again when the window or the owl changes.
@@ -252,6 +255,7 @@ function ToastHost() {
   }, [current]);
   const toast = current ?? leaving;
   const isLeaving = !current && !!leaving;
+  const withAction = !!toast && hasToastAction(toast);
   // A leaving toast fades out where it was.
   const lift = room && toast && room.id === toast.id ? room.lift : null;
   return (
@@ -276,15 +280,17 @@ function ToastHost() {
         >
           <span className="toast__text">{toast.text}</span>
           {toast.sticky && <span className="visually-hidden"> Press {TOAST_KEY} to reach it.</span>}
-          {toast.actionLabel && toast.actionTo && (
+          {withAction && (
             <button
               type="button"
               className="toast__action"
               aria-keyshortcuts={TOAST_KEY}
               onClick={() => {
-                const { actionTo: to, actionState: state } = toast;
-                close();
-                navigate(to!, { state });
+                const { actionTo: to, actionState: state, onAction } = toast;
+                close(true);
+                // A callback (Undo) runs after the toast closed, so the screen can move focus where its work landed.
+                if (onAction) onAction();
+                else navigate(to!, { state });
               }}
             >
               {toast.actionLabel}
@@ -294,8 +300,8 @@ function ToastHost() {
             type="button"
             className="toast__close"
             aria-label="Dismiss"
-            aria-keyshortcuts={toast.actionLabel && toast.actionTo ? undefined : TOAST_KEY}
-            onClick={close}
+            aria-keyshortcuts={withAction ? undefined : TOAST_KEY}
+            onClick={() => close()}
           >
             <Icon name="close" size={12} />
           </button>

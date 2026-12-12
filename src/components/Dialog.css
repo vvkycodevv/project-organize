@@ -31,6 +31,13 @@
   font-variation-settings: 'SOFT' 0, 'WONK' 1;
   font-size: 20px;
 }
+.dialog__description {
+  margin-top: -4px;
+  font-size: 14px;
+  color: var(--color-text-muted);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
 .dialog__content {
   font-size: 14px;
   color: var(--color-text-muted);

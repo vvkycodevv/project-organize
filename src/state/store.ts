@@ -96,9 +96,16 @@ const DOC_FIELDS: Record<string, Check> = {
   guesses: Array.isArray,
   notes: Array.isArray,
 };
+const FOUND_IN = new Set(['fileName', 'page', 'slide', 'heading', 'firstLine', 'frontMatter']);
+/** Where a title or date was read (types.ts Found). */
+const isFound: Check = (v) =>
+  isObject(v) && FOUND_IN.has(v.in as string) && (v.page === undefined || isNumber(v.page)) && (v.text === undefined || isString(v.text));
+
 /** Optional document fields: one of another type is dropped, the document kept. */
 const DOC_OPTIONAL: Record<string, Check> = {
   dateSource: isString,
+  dateFound: isFound,
+  titleFound: isFound,
   lastOpenedAt: isString,
   lastOpenedTs: isNumber,
   dateWeek: isNumber,
@@ -183,6 +190,9 @@ function read(raw: string | null, session: boolean): { state: AppState; withoutS
     };
     if (seen) state.seen = seen;
     else delete state.seen;
+    const removing = Array.isArray(rest.removing) ? rest.removing.filter((id): id is string => isString(id)) : [];
+    if (removing.length) state.removing = [...new Set(removing)];
+    else delete state.removing;
     return { state, withoutSession: !session && isAccount(rest.account) };
   } catch {
     return { state: emptyState(), withoutSession: false };
@@ -500,11 +510,35 @@ export function byRecentlyOpened(a: Doc, b: Doc): number {
   );
 }
 
-/** A patch from the student. Setting a new date by hand stops it following its semester week. */
+/**
+ * A patch from the student. Setting a new date by hand stops it following its semester week, and the date and
+ * title then no longer come from where the sorter read them (Sort Review says where they came from).
+ */
 function patchDoc(d: Doc, patch: Partial<Doc>): Doc {
   const next = { ...d, ...patch };
-  if (patch.date !== undefined && patch.date !== d.date && !('dateWeek' in patch)) delete next.dateWeek;
+  if (patch.date !== undefined && patch.date !== d.date) {
+    if (!('dateWeek' in patch)) delete next.dateWeek;
+    if (!('dateSource' in patch)) next.dateSource = 'set';
+    if (!('dateFound' in patch)) delete next.dateFound;
+  }
+  if (patch.title !== undefined && patch.title !== d.title && !('titleFound' in patch)) delete next.titleFound;
   return next;
+}
+
+/** `s` without these ids in its list of documents still being removed (AppState.removing). */
+function removed(s: AppState, ids: string[]): AppState {
+  if (!s.removing?.some((id) => ids.includes(id))) return s;
+  const { removing, ...rest } = s;
+  const left = removing.filter((id) => !ids.includes(id));
+  return left.length ? { ...rest, removing: left } : rest;
+}
+
+/** A document taken out of the library, to put back where it was (Undo). */
+export interface TakenDoc {
+  doc: Doc;
+  /** Its place in the library's list. */
+  index: number;
+  libraryId: string;
 }
 
 /**
@@ -584,13 +618,58 @@ export const actions = {
   },
 
   async deleteDoc(id: string) {
-    setState((s) => ({ ...s, docs: s.docs.filter((d) => d.id !== id) }));
-    await removeFromLibrary(id);
-    try {
-      await deleteDocData(id);
-    } catch {
-      // nothing stored for demo documents
-    }
+    actions.takeDoc(id);
+    await actions.purgeDoc(id);
+  },
+
+  /**
+   * Take a document out of the library, notes and all, but keep its stored file and its copy in the library folder,
+   * so it can be put back as it was (putBack). purgeDoc deletes those once there is no way back. The id goes in
+   * `removing` in the same save, so a page closed before purgeDoc is done leaves the next load's sweep a note of it.
+   */
+  takeDoc(id: string): TakenDoc | null {
+    if (!state.docs.some((d) => d.id === id)) return null;
+    let taken: TakenDoc | null = null;
+    setState((s) => {
+      const index = s.docs.findIndex((d) => d.id === id);
+      if (index < 0) return s;
+      taken = { doc: s.docs[index], index, libraryId: s.libraryId };
+      return { ...s, docs: s.docs.filter((d) => d.id !== id), removing: [...(s.removing ?? []).filter((x) => x !== id), id] };
+    });
+    return taken;
+  },
+
+  /** Put a document taken out with takeDoc back in its place. False when its library was replaced since, or it is back already. */
+  putBack(taken: TakenDoc): boolean {
+    let back = false;
+    setState((s) => {
+      back = s.libraryId === taken.libraryId && !s.docs.some((d) => d.id === taken.doc.id);
+      if (!back) return s;
+      const docs = s.docs.slice();
+      docs.splice(Math.min(taken.index, docs.length), 0, taken.doc);
+      return { ...removed(s, [taken.doc.id]), docs };
+    });
+    return back;
+  },
+
+  /**
+   * Delete the stored file, page texts and library folder copy of a document that is no longer in the library.
+   * Both start at once, so a page being closed has the best chance to finish them. Only once both are done does the
+   * document leave `removing`: what a closed page did not finish, the next load's sweep does (sorting.ts).
+   */
+  async purgeDoc(id: string) {
+    if (state.docs.some((d) => d.id === id)) return;
+    await Promise.all([
+      removeFromLibrary(id),
+      // Nothing is stored for demo documents.
+      deleteDocData(id).catch(() => undefined),
+    ]);
+    if (state.removing?.includes(id)) setState((s) => removed(s, [id]));
+  },
+
+  /** Take documents off the list of those being removed (AppState.removing): the sweep finished them, or they are back. */
+  forgetRemoving(ids: string[]) {
+    if (ids.length) setState((s) => removed(s, ids));
   },
 
   addNote(docId: string, note: Omit<Note, 'id' | 'createdAt'>) {

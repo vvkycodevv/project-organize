@@ -2,7 +2,7 @@
  * Reads a dropped file locally and returns its text per page/slide plus a
  * likely heading. Everything runs in the browser; nothing is uploaded.
  */
-import type { FileKind } from '../state/types';
+import type { FileKind, Found } from '../state/types';
 import { readZip, readZipText } from './zip';
 import { openPdf, pdfPageTexts } from './pdf';
 
@@ -10,6 +10,8 @@ export interface Extracted {
   kind: FileKind;
   pages: string[]; // text per page (PDF), slide (PPTX) or chunk (MD, DOCX)
   heading: string | null;
+  /** Where the heading was read: page 1 of a PDF, a slide, a styled heading or the first line of text. Set with the heading. */
+  headingIn?: Found;
   pageCount: number;
 }
 
@@ -131,10 +133,11 @@ async function extractMarkdown(file: File): Promise<Extracted> {
   const text = await file.text();
   const lines = text.split(/\r?\n/);
   const h = lines.find((l) => /^#{1,3}\s+\S/.test(l));
-  const heading = sensibleHeading(h?.replace(/^#+\s+/, '')) ?? sensibleHeading(lines.find((l) => l.trim()));
+  const marked = sensibleHeading(h?.replace(/^#+\s+/, ''));
+  const heading = marked ?? sensibleHeading(lines.find((l) => l.trim()));
   const paragraphs = text.split(/\n{2,}/).map((p) => p.trim()).filter(Boolean);
   const pages = paginate(paragraphs);
-  return { kind: 'MD', pages, heading, pageCount: pages.length };
+  return { kind: 'MD', pages, heading, ...(heading ? { headingIn: { in: marked ? 'heading' : 'firstLine' } } : {}), pageCount: pages.length };
 }
 
 async function extractDocx(file: File): Promise<Extracted> {
@@ -143,17 +146,21 @@ async function extractDocx(file: File): Promise<Extracted> {
   if (!xml) throw new UnsupportedFileError('This Word file has no readable text');
   const paragraphs: string[] = [];
   let heading: string | null = null;
+  let styled = false;
   for (const m of xml.matchAll(/<w:p[ >][\s\S]*?<\/w:p>/g)) {
     const p = m[0];
     const text = decodeEntities([...p.matchAll(/<w:t(?:\s[^>]*)?>([\s\S]*?)<\/w:t>/g)].map((t) => t[1]).join(''));
     if (!text.trim()) continue;
     const isHeading = /<w:pStyle w:val="(Heading1|Heading2|Title|berschrift1)"/i.test(p);
-    if (!heading && isHeading) heading = sensibleHeading(text);
+    if (!heading && isHeading) {
+      heading = sensibleHeading(text);
+      styled = !!heading;
+    }
     paragraphs.push(text.trim());
   }
   heading = heading ?? sensibleHeading(paragraphs[0]);
   const pages = paginate(paragraphs);
-  return { kind: 'DOCX', pages, heading, pageCount: pages.length };
+  return { kind: 'DOCX', pages, heading, ...(heading ? { headingIn: { in: styled ? 'heading' : 'firstLine' } } : {}), pageCount: pages.length };
 }
 
 async function extractPptx(file: File): Promise<Extracted> {
@@ -163,6 +170,7 @@ async function extractPptx(file: File): Promise<Extracted> {
     .sort((a, b) => Number(a.match(/(\d+)\.xml$/)![1]) - Number(b.match(/(\d+)\.xml$/)![1]));
   const pages: string[] = [];
   let heading: string | null = null;
+  let headingIn: Found | undefined;
   for (const name of slideNames) {
     const xml = (await readZipText(zip, name)) ?? '';
     const paras = [...xml.matchAll(/<a:p>([\s\S]*?)<\/a:p>/g)]
@@ -172,11 +180,13 @@ async function extractPptx(file: File): Promise<Extracted> {
       const title = xml.match(/<p:ph type="(?:title|ctrTitle)"[\s\S]*?<\/p:sp>/);
       const titleText = title ? [...title[0].matchAll(/<a:t>([\s\S]*?)<\/a:t>/g)].map((t) => t[1]).join(' ') : paras[0];
       heading = sensibleHeading(decodeEntities(titleText ?? ''));
+      // The first slide with a usable title (or first line) gives the heading.
+      if (heading) headingIn = { in: 'slide', page: pages.length + 1 };
     }
     pages.push(paras.join('\n'));
   }
   if (!pages.length) pages.push('');
-  return { kind: 'PPTX', pages, heading, pageCount: slideNames.length || 1 };
+  return { kind: 'PPTX', pages, heading, ...(headingIn ? { headingIn } : {}), pageCount: slideNames.length || 1 };
 }
 
 async function extractPdf(file: File): Promise<Extracted> {
@@ -184,7 +194,8 @@ async function extractPdf(file: File): Promise<Extracted> {
   try {
     const pages = await pdfPageTexts(doc);
     const firstLine = pages[0]?.split('\n').find((l) => l.trim().length > 2);
-    return { kind: 'PDF', pages, heading: sensibleHeading(firstLine), pageCount: doc.numPages };
+    const heading = sensibleHeading(firstLine);
+    return { kind: 'PDF', pages, heading, ...(heading ? { headingIn: { in: 'page', page: 1 } } : {}), pageCount: doc.numPages };
   } finally {
     // Extraction is done with this copy; the viewer opens its own when needed.
     void doc.loadingTask.destroy();

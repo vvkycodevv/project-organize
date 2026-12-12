@@ -4,7 +4,7 @@
  * the date by hand.
  */
 import { addDays, daysBetween, fmtDate, mondayOf, semesterWeek } from '../../lib/dates';
-import type { Doc } from '../../state/types';
+import type { Doc, Found } from '../../state/types';
 
 /**
  * The date part the owl adds to its reason (lib/sorter.ts decideDate): "(dated 10/11/2026)", "(it's from week 9)",
@@ -36,4 +36,52 @@ export function shownReason(doc: Pick<Doc, 'reason' | 'date'>, semesterStart: st
     if (week && semesterStart) return semesterWeek(doc.date, semesterStart) === Number(week) ? clause : '.';
     return clause;
   });
+}
+
+/** Where in the file something was read, as the student would look for it: "page 1", "slide 2", "the file name". */
+function placeOf(f: Found): string {
+  switch (f.in) {
+    case 'fileName':
+      return 'the file name';
+    case 'page':
+      return `page ${f.page ?? 1}`;
+    case 'slide':
+      return `slide ${f.page ?? 1}`;
+    case 'heading':
+      return 'the first heading';
+    case 'firstLine':
+      return 'the first line';
+    case 'frontMatter':
+      return 'the title in the front matter';
+  }
+}
+
+/** "Taken from page 1. You can rename it.": where the owl took the title from. Null when that is not known (older and demo documents). */
+export function titleNote(doc: Pick<Doc, 'titleFound'>): string | null {
+  return doc.titleFound ? `Taken from ${placeOf(doc.titleFound)}. You can rename it.` : null;
+}
+
+/**
+ * Where the owl found the date, true to what lib/sorter.ts decideDate read: "From the file name", "From page 1",
+ * "Week 9, from W09 in the file name", "Calendar week 45, from KW45 in the file name", "Day the file was last saved",
+ * "Day you dropped it". Null when that is not known (older and demo documents) or the date was set by hand since.
+ */
+export function dateNote(doc: Pick<Doc, 'dateSource' | 'dateFound' | 'dateWeek' | 'date' | 'droppedAt'>): string | null {
+  const f = doc.dateFound;
+  // A week token is quoted as written when it is in the file name ("W09"); elsewhere the place is enough.
+  const from = (found: Found) => (found.in === 'fileName' && found.text ? `${found.text} in the file name` : placeOf(found));
+  switch (doc.dateSource) {
+    case 'explicit':
+      return f ? `From ${placeOf(f)}` : null;
+    case 'week':
+      return f && doc.dateWeek ? `Week ${doc.dateWeek}, from ${from(f)}` : null;
+    case 'calendarWeek':
+      return f ? `Calendar week ${calendarWeek(doc.date)}, from ${from(f)}` : null;
+    case 'file':
+      return 'Day the file was last saved';
+    case 'drop':
+      return doc.date === doc.droppedAt ? 'Day you dropped it' : null;
+    default:
+      return null;
+  }
 }

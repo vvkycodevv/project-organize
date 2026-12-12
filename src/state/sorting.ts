@@ -218,38 +218,96 @@ function whileStoring<T>(fn: () => Promise<T>): Promise<T> {
   return locks ? locks.request(SORTING_LOCK, { mode: 'shared' }, fn) : fn();
 }
 
-/** The documents saved by every tab, read straight from storage (a storage event may not have arrived yet). */
-function savedDocIds(): string[] {
-  try {
-    const saved = JSON.parse(localStorage.getItem('nameless:v1') ?? 'null') as { docs?: { id: string }[] } | null;
-    return saved?.docs?.map((d) => d.id) ?? [];
-  } catch {
-    return [];
-  }
+/**
+ * Keep the sweep below away from stored files until the returned function is called: a removed document's file
+ * waits there while its removal can be undone. Closing the tab lets go too, and the next sweep clears that file
+ * and its copy in the library folder (the document is listed in AppState.removing until they are gone).
+ */
+export function keepStoredFiles(): () => void {
+  const locks = typeof navigator !== 'undefined' ? navigator.locks : undefined;
+  let done = false;
+  let letGo = () => {
+    done = true;
+  };
+  void locks
+    ?.request(SORTING_LOCK, { mode: 'shared' }, () => (done ? undefined : new Promise<void>((r) => (letGo = r))))
+    .catch(() => undefined);
+  return () => letGo();
 }
 
 /**
- * Remove stored files and page texts no document uses. They are left behind when a tab is reloaded or
- * closed between storing a dropped file and adding its document. Skipped while any tab is in that step.
+ * The documents saved by every tab, and those they are still removing, read straight from storage (a storage
+ * event may not have arrived yet).
  */
-export async function sweepOrphanData(): Promise<number> {
+function saved(): { docs: string[]; removing: string[] } {
+  try {
+    const st = JSON.parse(localStorage.getItem('nameless:v1') ?? 'null') as { docs?: { id: string }[]; removing?: unknown } | null;
+    const removing = Array.isArray(st?.removing) ? st.removing.filter((id): id is string => typeof id === 'string') : [];
+    return { docs: st?.docs?.map((d) => d.id) ?? [], removing };
+  } catch {
+    return { docs: [], removing: [] };
+  }
+}
+
+/** Ids of the documents in the library, here and as saved by every tab. */
+function docIdsInUse(): Set<string> {
+  return new Set([...getState().docs.map((d) => d.id), ...saved().docs]);
+}
+
+/** Ids of the documents being removed, here and as saved by every tab (AppState.removing). */
+function idsBeingRemoved(): Set<string> {
+  return new Set([...(getState().removing ?? []), ...saved().removing]);
+}
+
+/**
+ * Finish what pages left behind, while no tab is storing a dropped file or offering Undo for a removal:
+ * - documents removed in a page that was closed (or reloaded) before their files were deleted: their stored file,
+ *   page texts and copy in the library folder go now (AppState.removing lists them);
+ * - stored files and page texts no document uses, left when a tab was closed between storing a dropped file and
+ *   adding its document.
+ * Returns how many stored files were removed, or null when another tab held the lock and nothing was done.
+ */
+export async function sweepOrphanData(): Promise<number | null> {
   const locks = typeof navigator !== 'undefined' ? navigator.locks : undefined;
   if (!locks) return 0;
-  const removed = await locks.request(SORTING_LOCK, { mode: 'exclusive', ifAvailable: true }, async (lock) => {
-    if (!lock) return 0;
+  // Listed before asking for the lock. A tab asks for it before it removes a document, so the documents listed by
+  // now belong to tabs that let go of it (closed, or done) unless the lock is refused below. One a tab removes
+  // while this sweep runs is listed later, and left alone.
+  const earlier = idsBeingRemoved();
+  return locks.request(SORTING_LOCK, { mode: 'exclusive', ifAvailable: true }, async (lock) => {
+    if (!lock) return null;
+    const left = [...idsBeingRemoved()].filter((id) => earlier.has(id));
+    if (left.length) {
+      const inUse = docIdsInUse();
+      // One put back in the library meanwhile is only taken off the list.
+      for (const id of left) if (!inUse.has(id)) await actions.purgeDoc(id);
+      actions.forgetRemoving(left);
+    }
     const ids = await storedIds();
     // Read after listing: everything stored by then belongs to a saved document (documents are saved first,
-    // except while the lock is held), or is left over.
-    const used = new Set([...getState().docs.map((d) => d.id), ...savedDocIds()]);
+    // except while the lock is held) or to one being removed (its Undo may be on offer), or is left over.
+    const used = new Set([...docIdsInUse(), ...idsBeingRemoved()]);
     const orphans = ids.filter((id) => !used.has(id));
     for (const id of orphans) await deleteDocData(id);
     return orphans.length;
   });
-  return removed ?? 0;
 }
 
-// Once per page load, after the app has settled: clear what an earlier reload or closed tab left behind.
-if (typeof window !== 'undefined') window.setTimeout(() => void sweepOrphanData().catch(() => undefined), 4000);
+// After the app has settled on each page load: finish what an earlier page left behind. While another tab holds the
+// lock (it is storing dropped files, or offering Undo for a removal), try again a little later.
+if (typeof window !== 'undefined') {
+  let tries = 0;
+  const sweepSoon = (ms: number) =>
+    window.setTimeout(() => {
+      void sweepOrphanData().then(
+        (done) => {
+          if (done === null && ++tries < 20) sweepSoon(15_000);
+        },
+        () => undefined,
+      );
+    }, ms);
+  sweepSoon(4000);
+}
 
 /**
  * Read, sort and store files. Resolves when every file is done.
@@ -369,6 +427,8 @@ export async function sortFiles(
           module,
           date: d.date,
           dateSource: d.dateSource,
+          ...(d.dateFound ? { dateFound: d.dateFound } : {}),
+          titleFound: d.titleFound,
           fileName: file.name,
           size: file.size,
           pages: ex.pageCount,
