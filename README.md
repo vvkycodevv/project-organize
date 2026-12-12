@@ -16,7 +16,7 @@ Once you are set up, drag files onto any screen (or pick them with **Drop docume
 
 ### Check only what it wasn't sure about
 
-Files the owl is confident about are filed straight away and wait in **Sort Review** as suggestions to confirm; files it can't place wait there with its best guesses. **Put in MATH** files a row in the owl's guess (if no date was found, it asks for one first), and **Confirm all** files every row that has a module and a date, then points at what the rest still need.
+Files the owl is confident about are filed straight away and wait in **Sort Review** as suggestions to confirm; files it can't place wait there with its best guesses. Under each title and date a short line says where it came from ("Taken from page 1. You can rename it.", "Week 9, from W09 in the file name", "Day you dropped it"). **Put in MATH** files a row in the owl's guess (if no date was found, it asks for one first), **New module…** in the module choice creates a module and files the row in it, **Remove** takes a file out of the library (with Undo in the toast), and **Confirm all** files every row that has a module and a date, then points at what the rest still need. The Dashboard's **Add module** card opens the same New module dialog.
 
 ![Sort Review: putting a scanned exercise sheet in MATH, adding its date, then confirming the rest](docs/media/review.gif)
 
@@ -43,7 +43,7 @@ Each module has its own page with its files grouped by date, a search within the
 
 ### Read and take notes
 
-The viewer shows real PDF pages (with selectable text), and the text of Markdown, Word and PowerPoint files. Notes belong to a page, can link a passage you highlight, are saved with the document and can be exported as Markdown. **Download** gives you the original file with its original name.
+The viewer shows real PDF pages (with selectable text), and the text of Markdown, Word and PowerPoint files. Notes belong to a page, can link a passage (select text on the page and choose **Add note to selection**, or type it), are saved with the document and can be exported as Markdown. A note's **Page 3** button goes to that page and briefly highlights its passage. At the top, **Back to …** names the screen you came from, and the path (module › title) links to the module. **Download** gives you the original file with its original name.
 
 ![A PDF open in the viewer with two notes in the notes panel](docs/media/viewer-notes.png)
 
@@ -73,7 +73,7 @@ The app opens on **Sign in / Create account** (`#/`, Figma 2.0 / 2.0b). For now 
 | --- | --- |
 | ![Sign-in screen with the owl and the file types it reads](docs/media/signin.png) | ![Onboarding step 2: three modules typed in](docs/media/setup.png) |
 
-Every sign-in starts the real first run: a **new, empty library**, then onboarding with blank fields (2.2 semester, 2.3 modules: nothing is written in for you), then the empty dashboard (2.4). Sign in and Create account only differ in where the name comes from (the email, or the Name field). Onboarding asks for the university, semester name, start date and the number of weeks in the semester (1–30); everything typed is kept in that tab if you go back, reload or leave and come back, and all of it can be changed later in Settings.
+Every sign-in starts the real first run: a **new, empty library**, then onboarding (2.2 semester, 2.3 modules: no modules are written in for you; only the weeks start at 14), then the empty dashboard (2.4). Sign in and Create account only differ in where the name comes from (the email, or the Name field). Onboarding asks for the university, semester name (the term you're in, e.g. Autumn 2026), start date and the number of weeks in the semester (1–30), which it can also work out from the last day of lectures; everything typed is kept in that tab if you go back, reload or leave and come back, and all of it can be changed later in Settings.
 
 A sign-in lasts until the browser is closed: reloads and other tabs of the site share it (a session cookie), and tabs stay in step with each other. The next visit after closing the browser starts at the sign-in screen again. (Browsers set to restore the last session can keep the cookie, and with it the sign-in.)
 
