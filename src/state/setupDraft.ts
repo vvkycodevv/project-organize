@@ -15,17 +15,22 @@ export interface DraftRow {
   archived?: boolean;
 }
 
-/** Step 1 as typed (not checked yet): the start date as dd/mm/yyyy, the weeks as text. */
+/**
+ * Step 1 as typed (not checked yet): the dates as dd/mm/yyyy, the weeks as text. `end` is the optional last
+ * day of the semester, that the weeks are worked out from ('' when not given; drafts kept before it existed have none).
+ */
 export interface SemesterDraft {
   university: string;
   semesterName: string;
   start: string;
   weeks: string;
+  end: string;
 }
 
 const KEY = 'owlganize:setup-draft';
 
-type Stored = { owner?: unknown; rows?: unknown; semester?: unknown; recheck?: unknown };
+/** `semesterEnd`: the end date Continue saved the weeks from (the settings keep only the weeks), for Back. */
+type Stored = { owner?: unknown; rows?: unknown; semester?: unknown; recheck?: unknown; semesterEnd?: unknown };
 
 function owner(s: AppState): string {
   return JSON.stringify([s.account?.id ?? '', s.account?.email ?? '', s.modules]);
@@ -42,7 +47,8 @@ function isRow(r: unknown): r is DraftRow {
   return typeof o.id === 'string' && typeof o.name === 'string' && typeof o.code === 'string' && typeof o.color === 'string';
 }
 
-function isSemester(v: unknown): v is SemesterDraft {
+/** A kept step 1; `end` may be missing (a draft kept before the end date was asked for). */
+function isSemester(v: unknown): v is Omit<SemesterDraft, 'end'> & { end?: unknown } {
   if (!v || typeof v !== 'object') return false;
   const o = v as Record<string, unknown>;
   return typeof o.university === 'string' && typeof o.semesterName === 'string' && typeof o.start === 'string' && typeof o.weeks === 'string';
@@ -58,8 +64,11 @@ function stored(owner: string): Stored | null {
   }
 }
 
-/** Keep one part of the draft for `owner`; the other part stays if it was typed for the same library. */
-function save(owner: string, part: { rows: DraftRow[] } | { semester: SemesterDraft | undefined; recheck: true | undefined }) {
+/** Keep one part of the draft for `owner`; the other parts stay if they were typed for the same library. */
+function save(
+  owner: string,
+  part: { rows: DraftRow[] } | { semester: SemesterDraft | undefined; recheck: true | undefined } | { semesterEnd: string | undefined },
+) {
   try {
     sessionStorage.setItem(KEY, JSON.stringify({ ...stored(owner), owner, ...part }));
   } catch {
@@ -89,8 +98,8 @@ export function saveSetupDraft(rows: DraftRow[], owner: string) {
 export function readSemesterDraft(): { values: SemesterDraft; recheck: boolean } | null {
   const d = stored(setupDraftOwner());
   if (!d || !isSemester(d.semester)) return null;
-  const { university, semesterName, start, weeks } = d.semester;
-  return { values: { university, semesterName, start, weeks }, recheck: d.recheck === true };
+  const { university, semesterName, start, weeks, end } = d.semester;
+  return { values: { university, semesterName, start, weeks, end: typeof end === 'string' ? end : '' }, recheck: d.recheck === true };
 }
 
 /**
@@ -99,6 +108,17 @@ export function readSemesterDraft(): { values: SemesterDraft; recheck: boolean }
  */
 export function saveSemesterDraft(semester: SemesterDraft | null, owner: string, recheck = false) {
   save(owner, { semester: semester ?? undefined, recheck: recheck || undefined });
+}
+
+/** Continue saved the weeks worked out from this end date ('' when the weeks were typed): Back shows it again. */
+export function keepSemesterEnd(end: string, owner: string) {
+  save(owner, { semesterEnd: end || undefined });
+}
+
+/** The end date kept by Continue for the current library, or ''. */
+export function readKeptSemesterEnd(): string {
+  const end = stored(setupDraftOwner())?.semesterEnd;
+  return typeof end === 'string' ? end : '';
 }
 
 export function clearSetupDraft() {
