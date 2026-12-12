@@ -159,8 +159,19 @@ export function plural(n: number, one: string, many = `${one}s`): string {
   return `${n} ${n === 1 ? one : many}`;
 }
 
+/** The most weeks a semester can have. */
+export const MAX_WEEKS = 30;
+
 /** Whole number of semester weeks, 1 to 30; null when it isn't one. */
 export function parseWeeks(v: string): number | null {
   const n = Number(v.trim());
-  return v.trim() !== '' && Number.isInteger(n) && n >= 1 && n <= 30 ? n : null;
+  return v.trim() !== '' && Number.isInteger(n) && n >= 1 && n <= MAX_WEEKS ? n : null;
+}
+
+/**
+ * How many weeks a semester has that runs from `semesterStart` to `lastDay` (ISO, not before the start):
+ * the start date's week is week 1 and the last day's week counts too, as semesterWeek counts them.
+ */
+export function weeksUntil(semesterStart: string, lastDay: string): number {
+  return semesterWeek(lastDay, semesterStart);
 }

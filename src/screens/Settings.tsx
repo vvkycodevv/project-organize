@@ -3,6 +3,7 @@ import { Button } from '../components/Button';
 import { Field, Input } from '../components/Input';
 import { SegmentedToggle } from '../components/ViewToggle';
 import { dateError, fmtDate, parseDisplayDate, parseWeeks, plural, SEMESTER_YEARS } from '../lib/dates';
+import { SEMESTER_NAME_ERROR, SEMESTER_NAME_HINT, SEMESTER_NAME_LABEL, SEMESTER_START_ERROR, SEMESTER_START_HINT } from '../lib/semester';
 import {
   allowLibraryAgain,
   connectLibrary,
@@ -73,6 +74,7 @@ function CommitField({
   label,
   value,
   placeholder,
+  hint,
   validate,
   normalize = (v) => v,
   onSave,
@@ -80,6 +82,7 @@ function CommitField({
   label: string;
   value: string;
   placeholder?: string;
+  hint?: string;
   validate: (v: string) => string | null;
   normalize?: (v: string) => string;
   /** May return the toast text, when saving did more than save. */
@@ -106,7 +109,7 @@ function CommitField({
   };
 
   return (
-    <Field label={label} error={error}>
+    <Field label={label} hint={hint} error={error}>
       {(id, describedBy) => (
         <Input
           id={id}
@@ -146,17 +149,19 @@ function SemesterCard({ settings }: { settings: AppSettings }) {
         onSave={(university) => actions.updateSettings({ university })}
       />
       <CommitField
-        label="Semester"
+        label={SEMESTER_NAME_LABEL}
         value={settings.semesterName}
         placeholder="e.g. Autumn 2026"
-        validate={(v) => (v ? null : 'Enter your semester, for example Autumn 2026.')}
+        hint={SEMESTER_NAME_HINT}
+        validate={(v) => (v ? null : SEMESTER_NAME_ERROR)}
         onSave={(semesterName) => actions.updateSettings({ semesterName })}
       />
       <CommitField
         label="Semester start date"
         value={settings.semesterStart ? fmtDate(settings.semesterStart) : ''}
         placeholder="dd/mm/yyyy"
-        validate={(v) => (!v ? 'Enter the first day of the semester.' : dateError(v, SEMESTER_YEARS))}
+        hint={SEMESTER_START_HINT}
+        validate={(v) => (!v ? SEMESTER_START_ERROR : dateError(v, SEMESTER_YEARS))}
         normalize={(v) => fmtDate(parseDisplayDate(v, SEMESTER_YEARS)!)}
         onSave={(v) => {
           // Files dated by their week number ("W09") move with the corrected start, so they stay in their week.

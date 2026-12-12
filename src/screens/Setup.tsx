@@ -5,14 +5,27 @@ import { Field, Input } from '../components/Input';
 import { BrandBar } from '../components/TopBar';
 import { Owl, type OwlMood } from '../components/Owl/Owl';
 import { SpeechBubble } from '../components/SpeechBubble';
-import { dateError, fmtDate, parseDisplayDate, parseWeeks, SEMESTER_YEARS } from '../lib/dates';
+import { dateError, fmtDate, parseDisplayDate, parseWeeks, plural, SEMESTER_YEARS } from '../lib/dates';
+import {
+  longSemesterAnnouncement,
+  longSemesterNote,
+  readSemesterEnd,
+  SEMESTER_END_LABEL,
+  SEMESTER_NAME_ERROR,
+  SEMESTER_NAME_HINT,
+  SEMESTER_NAME_LABEL,
+  SEMESTER_START_ERROR,
+  SEMESTER_START_HINT,
+} from '../lib/semester';
 import { usePrefersReducedMotion } from '../lib/usePrefersReducedMotion';
 import { ROUTE_FOCUS, useRouteFocus, useScreenTitle } from '../lib/useScreenFocus';
 import { cleanCode, cycleColor, nextModuleColor, suggestCode } from '../lib/modules';
-import { actions, getState, uid, useStore } from '../state/store';
+import { actions, DEFAULT_SETTINGS, getState, uid, useStore } from '../state/store';
 import { signOut } from '../state/account';
 import {
   clearSetupDraft,
+  keepSemesterEnd,
+  readKeptSemesterEnd,
   readSemesterDraft,
   readSetupDraft,
   saveSemesterDraft,
@@ -151,28 +164,50 @@ function Heading({ step, title, sub }: { step: 1 | 2; title: string; sub: string
 
 // ---------- 2.2 step 1: semester ----------
 
-type SemesterKey = 'university' | 'semesterName' | 'start' | 'weeks';
-const SEMESTER_FIELDS: { key: SemesterKey; label: string; placeholder?: string; autoComplete: string; numeric?: boolean }[] = [
+type SemesterKey = keyof SemesterDraft;
+type SemesterField = { key: SemesterKey; label: string; placeholder?: string; autoComplete: string; numeric?: boolean; hint?: string; optional?: true };
+
+const WEEKS_FIELD: SemesterField = { key: 'weeks', label: 'Weeks in the semester', placeholder: 'e.g. 14', autoComplete: 'off', numeric: true };
+/** The last day of lectures, not the official end of the semester (see SEMESTER_END_LABEL); the key stays `end`. */
+const END_FIELD: SemesterField = { key: 'end', label: SEMESTER_END_LABEL, placeholder: 'dd/mm/yyyy', autoComplete: 'off', optional: true };
+/** In the order they are shown and checked. The weeks and the end date share a row (an end date gives the weeks). */
+const SEMESTER_FIELDS: SemesterField[] = [
   { key: 'university', label: 'University', placeholder: 'e.g. HSLU', autoComplete: 'organization' },
-  { key: 'semesterName', label: 'Semester', placeholder: 'e.g. Autumn 2026', autoComplete: 'off' },
-  { key: 'start', label: 'Semester start date', placeholder: 'dd/mm/yyyy', autoComplete: 'off' },
-  { key: 'weeks', label: 'Weeks in the semester', placeholder: 'e.g. 14', autoComplete: 'off', numeric: true },
+  { key: 'semesterName', label: SEMESTER_NAME_LABEL, placeholder: 'e.g. Autumn 2026', autoComplete: 'off', hint: SEMESTER_NAME_HINT },
+  { key: 'start', label: 'Semester start date', placeholder: 'dd/mm/yyyy', autoComplete: 'off', hint: SEMESTER_START_HINT },
+  WEEKS_FIELD,
+  END_FIELD,
 ];
 
+const LATER_IN_SETTINGS = 'You can change this later in Settings.';
 
-function semesterError(key: SemesterKey, value: string): string | undefined {
-  const v = value.trim();
+function semesterError(key: SemesterKey, values: SemesterDraft): string | undefined {
+  const v = values[key].trim();
   if (key === 'university') return v ? undefined : 'Enter your university.';
-  if (key === 'semesterName') return v ? undefined : 'Enter your semester, for example Autumn 2026.';
-  if (key === 'weeks') return !v ? 'Enter how many weeks the semester has.' : parseWeeks(v) ? undefined : 'Use a whole number from 1 to 30, for example 14.';
-  if (!v) return 'Enter the first day of the semester.';
+  if (key === 'semesterName') return v ? undefined : SEMESTER_NAME_ERROR;
+  if (key === 'end') {
+    const end = readSemesterEnd(values.start, values.end);
+    return end.kind === 'error' ? end.error : undefined;
+  }
+  // With an end date the weeks are worked out from it, so only the end date can be wrong.
+  if (key === 'weeks') {
+    if (values.end.trim()) return undefined;
+    return !v ? 'Enter how many weeks the semester has.' : parseWeeks(v) ? undefined : 'Use a whole number from 1 to 30, for example 14.';
+  }
+  if (!v) return SEMESTER_START_ERROR;
   return dateError(v, SEMESTER_YEARS) ?? undefined;
 }
 
 function semesterErrors(values: SemesterDraft): Partial<Record<SemesterKey, string>> {
   const errors: Partial<Record<SemesterKey, string>> = {};
-  for (const f of SEMESTER_FIELDS) errors[f.key] = semesterError(f.key, values[f.key]);
+  for (const f of SEMESTER_FIELDS) errors[f.key] = semesterError(f.key, values);
   return errors;
+}
+
+/** The weeks an end date gives (with a start date to count from), else null. */
+function weeksFromEnd(values: Pick<SemesterDraft, 'start' | 'end'>): number | null {
+  const end = readSemesterEnd(values.start, values.end);
+  return end.kind === 'date' ? end.weeks : null;
 }
 
 /** Step 1 as typed, for the settings (only when semesterErrors finds nothing). */
@@ -181,12 +216,14 @@ function semesterSettings(values: SemesterDraft): Partial<Settings> {
     university: values.university.trim(),
     semesterName: values.semesterName.trim(),
     semesterStart: parseDisplayDate(values.start)!,
-    semesterWeeks: parseWeeks(values.weeks)!,
+    semesterWeeks: weeksFromEnd(values) ?? parseWeeks(values.weeks)!,
   };
 }
 
 function SemesterStep() {
   const navigate = useNavigate();
+  const reduced = usePrefersReducedMotion();
+  const spanNoteId = useId();
   // The library these values are typed for, fixed when the step opens (see saveSetupDraft).
   const [draftOwner] = useState(setupDraftOwner);
   // Typed earlier in this tab and not saved yet (browser Back, then Forward; a reload).
@@ -194,30 +231,75 @@ function SemesterStep() {
   const [values, setValues] = useState<SemesterDraft>(() => {
     if (typed) return typed.values;
     const s = getState().settings;
-    // Blank for a new library; Back from step 2 shows what was entered.
+    // Blank for a new library, but for the usual 14 weeks; Back from step 2 shows what was entered.
+    const start = s.semesterStart ? fmtDate(s.semesterStart) : '';
+    // The end date Continue counted the weeks from, as long as it still gives the saved weeks.
+    const kept = readKeptSemesterEnd();
+    const keptWeeks = kept ? weeksFromEnd({ start, end: kept }) : null;
     return {
       university: s.university,
       semesterName: s.semesterName,
-      start: s.semesterStart ? fmtDate(s.semesterStart) : '',
-      weeks: s.semesterStart ? String(s.semesterWeeks) : '',
+      start,
+      weeks: String(s.semesterWeeks || DEFAULT_SETTINGS.semesterWeeks),
+      end: keptWeeks === s.semesterWeeks ? kept : '',
     };
   });
   // Finish setup sent the student back here because something typed cannot be used: show what to fix.
   const [errors, setErrors] = useState<Partial<Record<SemesterKey, string>>>(() => (typed?.recheck ? semesterErrors(values) : {}));
   const [focusFirst] = useState(() => SEMESTER_FIELDS.find((f) => errors[f.key])?.key);
+  /** Typing the weeks cleared the end date: the line under them says so until the end date changes. */
+  const [endCleared, setEndCleared] = useState(false);
+  const [announce, setAnnounce] = useState('');
   const inputs = useRef<Partial<Record<SemesterKey, HTMLInputElement | null>>>({});
+
+  /** The weeks field was just filled in from the dates: a short glow points at it. */
+  const glowWeeks = () => {
+    const el = inputs.current.weeks;
+    if (!el || reduced) return;
+    const css = getComputedStyle(el);
+    const ring = css.getPropertyValue('--primary-tint-16').trim();
+    el.animate([{ offset: 0, borderColor: css.getPropertyValue('--color-primary-border').trim(), boxShadow: `0 0 0 3px ${ring}` }], {
+      duration: 1200,
+      easing: 'cubic-bezier(0.16, 1, 0.3, 1)',
+    });
+  };
 
   const change = (key: SemesterKey, value: string) => {
     const next = { ...values, [key]: value };
+    // Weeks typed by hand win over an end date, which would say otherwise: it is cleared, and the line under says so.
+    if (key === 'weeks' && values.end) {
+      next.end = '';
+      if (values.end.trim()) {
+        setEndCleared(true);
+        setAnnounce('Last day of lectures cleared.');
+      }
+    }
+    if (key === 'end') setEndCleared(false);
+    // A start and an end date give the weeks: the weeks field follows them while both are dates.
+    const dates = readSemesterEnd(next.start, next.end);
+    if (dates.kind === 'date' && dates.weeks !== null) {
+      next.weeks = String(dates.weeks);
+      if (dates.weeks !== weeksFromEnd(values)) {
+        glowWeeks();
+        // More weeks than most semesters have: likely an official semester date, said along with the count.
+        setAnnounce(dates.long ? longSemesterAnnouncement(dates.weeks) : `Weeks in the semester set to ${dates.weeks}.`);
+      }
+    }
     setValues(next);
     // Kept until Continue, so going Back and Forward in the browser or reloading keeps the change.
     saveSemesterDraft(next, draftOwner);
-    if (errors[key]) setErrors((e) => ({ ...e, [key]: semesterError(key, value) }));
+    setErrors((e) => {
+      const out: typeof e = {};
+      for (const f of SEMESTER_FIELDS) if (e[f.key]) out[f.key] = semesterError(f.key, next);
+      // A whole end date is checked against the start date straight away: the weeks depend on both.
+      if (parseDisplayDate(next.end, SEMESTER_YEARS)) out.end = semesterError('end', next);
+      return out;
+    });
   };
 
   // Validate on blur once something was typed, so tabbing through doesn't nag.
   const blur = (key: SemesterKey) => {
-    if (values[key].trim() || errors[key]) setErrors((e) => ({ ...e, [key]: semesterError(key, values[key]) }));
+    if (values[key].trim() || errors[key]) setErrors((e) => ({ ...e, [key]: semesterError(key, values) }));
   };
 
   const submit = (e: FormEvent) => {
@@ -231,9 +313,48 @@ function SemesterStep() {
     }
     actions.updateSettings(semesterSettings(values));
     saveSemesterDraft(null, draftOwner);
+    keepSemesterEnd(values.end.trim(), draftOwner);
     // Step 2 gets its own history entry, so browser Back returns here. Finish steps back over it again (see ModulesStep).
     navigate('/setup/modules', { state: { step1: STEP1_MARK } satisfies Step2State });
   };
+
+  const input = (f: SemesterField, id: string, describedBy: string | undefined) => (
+    <Input
+      ref={(el) => {
+        inputs.current[f.key] = el;
+      }}
+      id={id}
+      className="setup__input"
+      value={values[f.key]}
+      onChange={(e) => change(f.key, e.target.value)}
+      onBlur={() => blur(f.key)}
+      invalid={!!errors[f.key]}
+      aria-describedby={describedBy}
+      aria-required={f.optional ? undefined : 'true'}
+      placeholder={f.placeholder}
+      autoComplete={f.autoComplete}
+      inputMode={f.numeric ? 'numeric' : undefined}
+      {...(f.key === focusFirst ? ROUTE_FOCUS : {})}
+    />
+  );
+
+  // The line under the weeks and the end date: what to fix, else how the weeks come about.
+  const spanError = errors.end ?? errors.weeks;
+  const end = readSemesterEnd(values.start, values.end);
+  // Dates that give more weeks than most semesters have: the line asks for a second look (it doesn't stop Continue).
+  const longWeeks = end.kind === 'date' && end.long;
+  const spanHint =
+    end.kind === 'date' && end.weeks !== null
+      ? longWeeks
+        ? longSemesterNote(end.weeks)
+        : `That makes ${plural(end.weeks, 'week')}, counting the first and the last week. ${LATER_IN_SETTINGS}`
+      : end.kind === 'date'
+        ? `${values.start.trim() ? 'Check' : 'Fill in'} the start date above to count the weeks`
+        : end.kind === 'error'
+          ? "We'll count the weeks from the first to the last day of lectures"
+          : endCleared
+            ? `Last day of lectures cleared, so the weeks you typed are used. ${LATER_IN_SETTINGS}`
+            : `Not sure? Give the last day of lectures instead. ${LATER_IN_SETTINGS}`;
 
   return (
     <>
@@ -241,29 +362,30 @@ function SemesterStep() {
         <form className="setup__card" onSubmit={submit} noValidate aria-labelledby="setup-title">
           <Progress step={1} />
           <Heading step={1} title="Tell us about your semester" sub="We use this to place every file on the right week" />
-          {SEMESTER_FIELDS.map((f) => (
-            <Field key={f.key} label={f.label} error={errors[f.key]}>
-              {(id, describedBy) => (
-                <Input
-                  ref={(el) => {
-                    inputs.current[f.key] = el;
-                  }}
-                  id={id}
-                  className="setup__input"
-                  value={values[f.key]}
-                  onChange={(e) => change(f.key, e.target.value)}
-                  onBlur={() => blur(f.key)}
-                  invalid={!!errors[f.key]}
-                  aria-describedby={describedBy}
-                  aria-required="true"
-                  placeholder={f.placeholder}
-                  autoComplete={f.autoComplete}
-                  inputMode={f.numeric ? 'numeric' : undefined}
-                  {...(f.key === focusFirst ? ROUTE_FOCUS : {})}
-                />
-              )}
+          {SEMESTER_FIELDS.filter((f) => f !== WEEKS_FIELD && f !== END_FIELD).map((f) => (
+            <Field key={f.key} label={f.label} hint={f.hint} error={errors[f.key]}>
+              {(id, describedBy) => input(f, id, describedBy)}
             </Field>
           ))}
+          <div className="setup__span">
+            <Field label={WEEKS_FIELD.label}>{(id) => input(WEEKS_FIELD, id, spanNoteId)}</Field>
+            <span className="setup__or" aria-hidden="true">
+              or
+            </span>
+            <Field label={END_FIELD.label}>{(id) => input(END_FIELD, id, spanNoteId)}</Field>
+            {spanError ? (
+              <p key="error" className="field__error setup__span-note" id={spanNoteId} role="alert">
+                {spanError}
+              </p>
+            ) : (
+              <p key="hint" className={`field__hint setup__span-note${longWeeks ? ' setup__span-note--check' : ''}`} id={spanNoteId}>
+                {spanHint}
+              </p>
+            )}
+          </div>
+          <p className="visually-hidden" aria-live="polite">
+            {announce}
+          </p>
           <div className="setup__actions">
             <Button variant="primary" type="submit">
               Continue

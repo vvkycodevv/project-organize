@@ -79,9 +79,44 @@
 }
 .setup__card > .field,
 .setup__progress,
+.setup__span,
 .setup__cols,
 .setup__rows {
   align-self: stretch;
+}
+
+/* Step 1: the weeks, or an end date to count them from, side by side with one line under both.
+   A label that wraps (phones) keeps the two inputs level: the fields line up at the bottom. */
+.setup__span {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: end;
+  column-gap: 12px;
+  row-gap: 8px;
+}
+.setup__or {
+  display: flex;
+  align-items: center;
+  height: 48px;
+  font-size: 13px;
+  color: var(--color-text-muted);
+}
+.setup__span-note {
+  grid-column: 1 / -1;
+}
+/* Dates that give more weeks than most semesters have: the line asks for a second look, in full ink
+   rather than muted (not red: nothing is wrong yet, and Continue still works). */
+.setup__span-note--check {
+  color: var(--color-text);
+}
+/* The narrowest phones have no room for a date beside the weeks: one under the other */
+@media (max-width: 359px) {
+  .setup__span {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .setup__or {
+    height: auto;
+  }
 }
 
 .setup__progress {
