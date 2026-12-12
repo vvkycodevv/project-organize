@@ -4,20 +4,29 @@ import { entryIndex, openedFrom } from '../../lib/historyTrail';
 import { docById, findModule, useAppState } from '../../state/store';
 import type { AppState } from '../../state/types';
 
+const decode = (v: string) => {
+  try {
+    return decodeURIComponent(v);
+  } catch {
+    return v;
+  }
+};
+
+/** The parts of a path: "/doc/abc/details?x" gives ['doc', 'abc', 'details']. */
+const partsOf = (path: string) => {
+  const [, a = '', b = '', c = ''] = path.split('?')[0].split('/');
+  return [a.toLowerCase(), decode(b), c.toLowerCase()] as const;
+};
+
 /**
  * The name of the screen at a path, as its own title says it ("Timeline", "ITPRB", a document's title),
- * or null for a screen a document is never opened from.
+ * or null for a screen a document is never opened from. `here` is the path of the screen that names it:
+ * a document's details are "Document details" (their heading) on a screen of that same document, and
+ * "details of Week 9 screens" anywhere else, so they are never taken for the details of the document in view.
  */
-export function screenName(path: string, s: AppState): string | null {
-  const [, a = '', b = '', c = ''] = path.split('?')[0].split('/');
-  const decode = (v: string) => {
-    try {
-      return decodeURIComponent(v);
-    } catch {
-      return v;
-    }
-  };
-  switch (a.toLowerCase()) {
+export function screenName(path: string, s: AppState, here?: string): string | null {
+  const [a, b, c] = partsOf(path);
+  switch (a) {
     case 'dashboard':
       return 'Dashboard';
     case 'timeline':
@@ -31,11 +40,13 @@ export function screenName(path: string, s: AppState): string | null {
     case 'settings':
       return 'Settings';
     case 'modules':
-      return b ? (findModule(s, decode(b))?.code ?? decode(b)) : null;
+      return b ? (findModule(s, b)?.code ?? b) : null;
     case 'doc': {
-      const doc = docById(s, decode(b));
+      const doc = docById(s, b);
       if (!doc) return null;
-      return c.toLowerCase() === 'details' ? 'details' : doc.title;
+      if (c !== 'details') return doc.title;
+      const [hereA, hereB] = here ? partsOf(here) : [];
+      return hereA === 'doc' && hereB === doc.id ? 'Document details' : `details of ${doc.title}`;
     }
     default:
       return null;
@@ -78,13 +89,13 @@ export type Back = {
  */
 export function useBack(fallback = '/dashboard'): Back {
   const navigate = useNavigate();
-  const { key } = useLocation();
+  const { key, pathname } = useLocation();
   const s = useAppState();
   // The router keeps the entry's position in history.state, already up to date while the screen renders.
   const idx = entryIndex() ?? 0;
   const from = idx > 0 ? openedFrom(key) : null;
   const target = idx > 0 ? from : fallback;
-  const name = target ? screenName(target, s) : null;
+  const name = target ? screenName(target, s, pathname) : null;
   return {
     label: name ? `Back to ${name}` : 'Back',
     to: target ?? fallback,

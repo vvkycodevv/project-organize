@@ -38,7 +38,10 @@
 
 /* The path. Steps are links shaped as chips; the last step is the screen's heading. Each step after the first
    starts with its arrow, so a step that wraps takes its arrow along. Chips and arrows centre on the
-   heading's first line (--path-line, set by the screen to its heading's line height). */
+   heading's first line (--path-line, set by the screen to its heading's line height).
+   The heading stays beside the chips only when it fits there whole on one line; otherwise it takes a line of
+   its own, the full width, so a document's title (the main "where am I") is never squeezed beside the module
+   and cut short where the width would show it all, as on a phone. */
 .doc-path {
   min-width: 0;
 }
@@ -59,7 +62,8 @@
 }
 .doc-path__item--current {
   align-items: flex-start;
-  flex: 1 1 12ch;
+  /* Its whole width on one line as the basis: the line breaks before it when that is more than is left. */
+  flex: 1 1 auto;
 }
 .doc-path__sep {
   display: flex;
