@@ -216,8 +216,79 @@
   overflow: auto;
 }
 .viewer__page {
+  position: relative;
   flex-shrink: 0;
   margin: 0 auto;
+}
+
+/* "Add note to selection" (PagePassage.tsx): a small primary button by text selected on the page, placed by
+   script under the selection's last line (or over its first). It lifts off the paper with a soft shadow. */
+.viewer__sel-note {
+  position: absolute;
+  z-index: 3;
+  top: 0;
+  left: 0;
+  gap: 6px;
+  padding-left: 9px;
+  box-shadow:
+    0 6px 16px rgba(30, 26, 22, 0.28),
+    0 0 0 1px rgba(30, 26, 22, 0.14);
+  user-select: none;
+  animation: viewer-sel-note-in 140ms var(--ease-out);
+}
+.viewer__sel-note:focus-visible {
+  box-shadow:
+    var(--focus-ring),
+    0 6px 16px rgba(30, 26, 22, 0.28);
+}
+/* Touch: a full-size target, under the selection's handles */
+.viewer__sel-note--touch {
+  min-height: 40px;
+  padding: 9px 14px 9px 12px;
+  font-size: 14px;
+}
+@keyframes viewer-sel-note-in {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+}
+
+/* A note's passage, shown for a moment when its page reference is used: highlighter yellow multiplied onto the
+   page (the text shows through), fading out after about two seconds. */
+.viewer__flash {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  mix-blend-mode: multiply;
+}
+.viewer__flash-box {
+  position: absolute;
+  border-radius: 3px;
+  background: #f2d27a;
+  box-shadow: 0 0 0 2px #e3b45f;
+  animation: viewer-flash 2400ms linear forwards;
+}
+@keyframes viewer-flash {
+  0% {
+    opacity: 0;
+  }
+  8% {
+    opacity: 1;
+  }
+  70% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .viewer__sel-note,
+  .viewer__flash-box {
+    animation: none;
+  }
 }
 .viewer__page .paper,
 .viewer__page .doc-preview__canvas {
@@ -485,6 +556,13 @@
 .viewer-notes__quote-input::placeholder {
   color: var(--color-text-muted);
 }
+/* Under the passage field: it can also be picked on the page */
+.viewer-notes__quote-hint {
+  margin-top: -6px;
+  padding-left: 13px;
+  font-size: 12px;
+  color: var(--color-text-muted);
+}
 .viewer-notes__quote-remove {
   flex-shrink: 0;
   width: 24px;
@@ -552,6 +630,32 @@
 }
 button.viewer-notes__page:hover {
   color: var(--color-text);
+}
+/* A note's page reference is a button: a small pill with a page icon that shows the page (and the passage) */
+.viewer-notes__page--go {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 9px 0 7px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-pill);
+  background: var(--color-surface-2);
+  color: var(--color-text);
+  line-height: 1;
+  transition:
+    border-color 120ms var(--ease-out),
+    background-color 120ms var(--ease-out);
+}
+button.viewer-notes__page--go:hover {
+  border-color: var(--color-field-border-hover);
+  background: #4d443a;
+}
+:root[data-theme='light'] button.viewer-notes__page--go:hover {
+  background: color-mix(in oklab, var(--color-surface-2), var(--color-text) 6%);
+}
+.viewer-notes__page--go:active {
+  transform: translateY(1px);
 }
 .viewer-notes__date {
   font-size: 12px;

@@ -3,6 +3,7 @@ import type { PDFDocumentProxy, RenderTask, TextLayer } from 'pdfjs-dist';
 import type { Doc } from '../state/types';
 import { getFile, getTexts } from '../lib/fileStore';
 import { openPdf, pdfjs } from '../lib/pdf';
+import { enableTextSelection } from '../lib/textLayerSelect';
 import { PaperPage } from './PaperPage';
 import './DocPreview.css';
 
@@ -104,6 +105,7 @@ export function DocPreview({
 }: Props) {
   const [mode, setMode] = useState<Mode>(doc.hasFile ? 'loading' : 'placeholder');
   const [text, setText] = useState('');
+  const [textPage, setTextPage] = useState(0);
   const [aspect, setAspect] = useState(PAGE_ASPECT);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const layerRef = useRef<HTMLDivElement>(null);
@@ -170,6 +172,8 @@ export function DocPreview({
           if (cancelled) return;
           lay = document.createElement('div');
           lay.className = 'textLayer';
+          // Which page's text this is: a passage looked for after paging waits for the new page's text.
+          lay.dataset.page = String(page);
           lay.style.setProperty('--total-scale-factor', String(cssScale));
           lay.style.setProperty('--scale-round-x', '1px');
           lay.style.setProperty('--scale-round-y', '1px');
@@ -181,6 +185,7 @@ export function DocPreview({
           const end = document.createElement('div');
           end.className = 'endOfContent';
           lay.append(end);
+          enableTextSelection(lay);
         }
 
         const canvas = canvasRef.current;
@@ -197,6 +202,7 @@ export function DocPreview({
         if (cancelled) return;
         if (!pages) return setMode('error');
         setText(pages[page - 1] ?? '');
+        setTextPage(page);
         setMode('text');
       }
     })().catch(() => {
@@ -242,7 +248,7 @@ export function DocPreview({
       ) : (
         mode === 'text' && (
           <PaperPage className={fit === 'grow' ? 'paper--grow' : undefined} pageNumber={pageNumber}>
-            <TextPage text={text} kind={doc.kind} />
+            <TextPage text={text} kind={doc.kind} page={textPage} />
           </PaperPage>
         )
       )}
@@ -251,11 +257,11 @@ export function DocPreview({
 }
 
 /** Extracted text laid out on a page; Markdown headings and bullets get light styling. */
-export function TextPage({ text, kind }: { text: string; kind: Doc['kind'] }) {
+export function TextPage({ text, kind, page }: { text: string; kind: Doc['kind']; /** Marks which page this is (data-page). */ page?: number }) {
   const lines = text.split('\n').filter((l) => l.trim());
   if (!lines.length) return <div className="text-page text-page--empty">No text on this page</div>;
   return (
-    <div className={`text-page text-page--${kind.toLowerCase()}`}>
+    <div className={`text-page text-page--${kind.toLowerCase()}`} data-page={page}>
       {lines.map((l, i) => {
         const h = l.match(/^(#{1,3})\s+(.*)$/);
         if (h) return <p key={i} className={`text-page__h${h[1].length}`}>{h[2]}</p>;
