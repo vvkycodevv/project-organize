@@ -1,0 +1,117 @@
+/* Back link and path at the top of the document screens (DocumentViewer, DocumentDetails). Prefix: doc-back, doc-path. */
+
+/* "< Back to Timeline": full text colour so it is found at a glance, a soft pill on hover. The icon sits
+   at the page edge; the padding pads the hover tint and the focus ring. */
+.doc-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  align-self: flex-start;
+  /* A long document title as the screen before is cut short (in full in the tooltip and the link's name). */
+  max-width: min(calc(100% + 6px), 36em);
+  min-width: 0;
+  min-height: 32px;
+  padding: 6px 12px 6px 6px;
+  margin-left: -6px;
+  border-radius: var(--radius-pill);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+  color: var(--color-text);
+  white-space: nowrap;
+  transition: background-color 120ms var(--ease-out);
+}
+.doc-back:hover {
+  background: rgba(239, 230, 216, 0.07);
+}
+:root[data-theme='light'] .doc-back:hover {
+  background: rgba(70, 48, 24, 0.06);
+}
+.doc-back .icon {
+  flex-shrink: 0;
+}
+.doc-back__label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* The path. Steps are links shaped as chips; the last step is the screen's heading. Each step after the first
+   starts with its arrow, so a step that wraps takes its arrow along. Chips and arrows centre on the
+   heading's first line (--path-line, set by the screen to its heading's line height). */
+.doc-path {
+  min-width: 0;
+}
+.doc-path__list {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 2px 8px;
+  min-width: 0;
+}
+.doc-path__item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+  min-height: var(--path-line, 32px);
+}
+.doc-path__item--current {
+  align-items: flex-start;
+  flex: 1 1 12ch;
+}
+.doc-path__sep {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  height: var(--path-line, 32px);
+  color: var(--color-text-muted);
+}
+.doc-path__sep .icon {
+  transform: rotate(180deg);
+}
+
+.doc-path__link {
+  display: inline-flex;
+  min-width: 0;
+  max-width: 100%;
+  border-radius: var(--radius-pill);
+}
+.doc-path__link .chip {
+  transition:
+    border-color 120ms var(--ease-out),
+    background-color 120ms var(--ease-out);
+}
+.doc-path__link:hover .chip {
+  border-color: var(--color-border-strong);
+  background: #4d443a;
+}
+:root[data-theme='light'] .doc-path__link:hover .chip {
+  background: color-mix(in oklab, var(--color-surface-2), var(--color-text) 5%);
+}
+/* A long document title is cut short with an ellipsis (in full in the tooltip and the link's name). */
+.doc-path__item--doc {
+  max-width: min(344px, 100%);
+}
+.doc-path__doc .chip {
+  min-width: 0;
+  max-width: 100%;
+  flex-shrink: 1;
+}
+.doc-path__doc .chip__label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (max-width: 640px) {
+  /* A bigger target for a thumb, the same place for the eye. */
+  .doc-back {
+    min-height: 40px;
+  }
+  /* Room for the module before it on the same line */
+  .doc-path__item--doc {
+    max-width: min(240px, 100%);
+  }
+}

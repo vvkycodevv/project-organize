@@ -1,11 +1,10 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
+import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 import minusIcon from '../assets/icons/minus.svg';
 import plusIcon from '../assets/icons/plus.svg';
 import { Button, ButtonLink } from '../components/Button';
 import { Dialog } from '../components/Dialog';
 import { DocPreview, PAGE_ASPECT } from '../components/DocPreview';
-import { ModuleChip } from '../components/ModuleChip';
 import { MiniPage } from '../components/PaperPage';
 import { fmtDate, plural } from '../lib/dates';
 import { getFile } from '../lib/fileStore';
@@ -15,8 +14,8 @@ import { showToast, useCornerOwl } from '../state/ui';
 import { hasDraft } from './doc/drafts';
 import { NotesPanel } from './doc/NotesPanel';
 import { notesAskFrom, pageAnnotations, pinNumbers, type NotesAsk } from './doc/notes';
+import { BackLink, DocPath } from './doc/DocPath';
 import { DocNotFound, useDocScreen } from './doc/shared';
-import { useBack } from './doc/useBack';
 import './DocumentViewer.css';
 import { Icon } from '../components/Icon';
 
@@ -41,7 +40,6 @@ export function DocumentViewer() {
 
 function ViewerBody({ doc, color }: { doc: Doc; color: string }) {
   useDocScreen(doc.id);
-  const back = useBack();
   const [params, setParams] = useSearchParams();
   const notesOpen = params.get('panel') === 'notes';
   const pages = Math.max(1, doc.pages || 1);
@@ -197,40 +195,30 @@ function ViewerBody({ doc, color }: { doc: Doc; color: string }) {
   return (
     <div className={`page page--fit viewer${notesOpen ? ' viewer--notes' : ''}`}>
       <header className="viewer__header">
-        <button type="button" className="viewer__back" onClick={back}>
-          <Icon name="back" />
-          Back
-        </button>
-        <div className="viewer__titles">
-          <h1 className="viewer__title" title={doc.title}>
-            {doc.title}
-          </h1>
-          <div className="viewer__meta">
-            {doc.module ? (
-              <Link to={`/modules/${doc.module}`} className="viewer__chip" aria-label={`Module ${doc.module}, open module`}>
-                <ModuleChip code={doc.module} color={color} />
-              </Link>
-            ) : (
-              <Link to="/review" className="viewer__chip">
-                <ModuleChip label="Unsorted" color="var(--color-text-muted)" />
-              </Link>
-            )}
-            <span className="viewer__info">
+        <BackLink />
+        <div className="viewer__head">
+          <div className="viewer__titles">
+            <DocPath doc={doc} color={color}>
+              <h1 className="viewer__title" title={doc.title} aria-current="page">
+                {doc.title}
+              </h1>
+            </DocPath>
+            <p className="viewer__info">
               {fmtDate(doc.date)} · {doc.kind} · {plural(pages, 'page')}
-            </span>
+            </p>
           </div>
-        </div>
-        <div className="viewer__actions">
-          <Button variant="secondary" onClick={toggleNotes} aria-expanded={notesOpen}>
-            {notesOpen ? 'Hide notes' : 'Take notes'}
-          </Button>
-          <ButtonLink variant="secondary" to={`/doc/${doc.id}/details`} state={{ fromViewer: doc.id }}>
-            Edit details
-          </ButtonLink>
-          <Button variant="primary" onClick={() => void download()}>
-            <Icon name="download" />
-            Download
-          </Button>
+          <div className="viewer__actions">
+            <Button variant="secondary" onClick={toggleNotes} aria-expanded={notesOpen}>
+              {notesOpen ? 'Hide notes' : 'Take notes'}
+            </Button>
+            <ButtonLink variant="secondary" to={`/doc/${doc.id}/details`} state={{ fromViewer: doc.id }}>
+              Edit details
+            </ButtonLink>
+            <Button variant="primary" onClick={() => void download()}>
+              <Icon name="download" />
+              Download
+            </Button>
+          </div>
         </div>
       </header>
 

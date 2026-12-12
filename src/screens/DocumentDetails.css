@@ -2,6 +2,17 @@
 .details {
   gap: 28px;
 }
+/* Back, then the path (module > document > Document details) over the subtitle. */
+.details__header {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  --path-line: 35px;
+}
+.details__header .page-header__titles {
+  flex: none;
+}
 .details__body {
   display: flex;
   align-items: stretch;
