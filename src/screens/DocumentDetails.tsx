@@ -13,6 +13,8 @@ import type { AppState, Doc } from '../state/types';
 import { showToast, useCornerOwl } from '../state/ui';
 import { latestNote, type NotesLinkState } from './doc/notes';
 import { reasonForDate, shownReason } from './doc/reason';
+import { BackLink, DocPath } from './doc/DocPath';
+import { useBackIfFrom } from './doc/useBack';
 import { DocMenu, DocNotFound, useDocScreen, whenDocScreensClosed } from './doc/shared';
 import './DocumentDetails.css';
 
@@ -60,6 +62,8 @@ function canFileIn(s: AppState, code: string | null, own: string | null): code i
 function DetailsBody({ doc, state }: { doc: Doc; state: AppState }) {
   useDocScreen(doc.id);
   const navigate = useNavigate();
+  // The preview and the path lead back to the viewer this was opened from, as it was left, instead of opening it again.
+  const backIfFrom = useBackIfFrom();
   const routeState = useLocation().state as { fromViewer?: string } | null;
   const [title, setTitle] = useState(doc.title);
   const [module, setModule] = useState<string | null>(doc.module);
@@ -229,9 +233,15 @@ function DetailsBody({ doc, state }: { doc: Doc; state: AppState }) {
 
   return (
     <div className="page details">
-      <header className="page-header">
+      <header className="details__header">
+        {/* Opened straight from an address, Back leads to the document itself. */}
+        <BackLink fallback={`/doc/${doc.id}`} />
         <div className="page-header__titles">
-          <h1 className="page-header__title">Document details</h1>
+          <DocPath doc={doc} color={color} withDoc>
+            <h1 className="page-header__title" aria-current="page">
+              Document details
+            </h1>
+          </DocPath>
           <p className="page-header__sub">Change where this document is sorted</p>
         </div>
       </header>
@@ -239,7 +249,7 @@ function DetailsBody({ doc, state }: { doc: Doc; state: AppState }) {
       <div className="details__body">
         {/* Preview (60:2407): page 1, opens the viewer */}
         <div className="details__card details__preview">
-          <Link to={`/doc/${doc.id}`} className="details__paper" aria-label={`Open ${doc.title} in the viewer`}>
+          <Link to={`/doc/${doc.id}`} onClick={backIfFrom(`/doc/${doc.id}`)} className="details__paper" aria-label={`Open ${doc.title} in the viewer`}>
             <DocPreview doc={doc} page={1} highlights={[]} showPageNumber={false} />
           </Link>
           <p className="details__page-of">Page 1 of {Math.max(1, doc.pages)}</p>

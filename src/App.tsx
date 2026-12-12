@@ -6,6 +6,7 @@ import { loadScenario, type Scenario } from './state/demo';
 import { setState } from './state/store';
 import { markSession, newAccount, resetSession } from './state/account';
 import { useScreenTitle } from './lib/useScreenFocus';
+import { trackHistory } from './lib/historyTrail';
 import { APP_NAME } from './config';
 import { ButtonLink } from './components/Button';
 import { AppShell } from './app/AppShell';
@@ -55,6 +56,8 @@ const router = createHashRouter([
   },
   { path: '*', element: <Navigate to="/" replace /> },
 ]);
+// Where each history entry was opened from, so document screens can say where Back leads.
+trackHistory(router);
 
 const SCENARIOS: readonly Scenario[] = ['fresh', 'returning', 'empty'];
 

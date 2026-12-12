@@ -7,38 +7,27 @@
   gap: 20px;
 }
 
-/* ---------- Header row ---------- */
+/* ---------- Header: Back, then the path (module > title) with the actions ---------- */
 .viewer__header {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  flex-shrink: 0;
+}
+.viewer__head {
   display: flex;
   align-items: center;
   gap: 16px;
   min-width: 0;
-  flex-shrink: 0;
-}
-.viewer__back {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  flex-shrink: 0;
-  /* the text sits at the page edge like Figma (44:1814); padding only pads the focus ring */
-  padding: 4px 2px;
-  margin: 0 -2px;
-  border-radius: 6px;
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--color-text-muted);
-  white-space: nowrap;
-  transition: color 120ms var(--ease-out);
-}
-.viewer__back:hover {
-  color: var(--color-text);
 }
 .viewer__titles {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
   flex: 1;
   min-width: 0;
+  --path-line: 32px;
 }
 /* Long titles wrap to a second line, then end in an ellipsis (full title in the tooltip). */
 .viewer__title {
@@ -46,6 +35,7 @@
   font-weight: 600;
   font-variation-settings: 'SOFT' 0, 'WONK' 1;
   font-size: 24px;
+  line-height: var(--path-line);
   color: var(--color-text);
   display: -webkit-box;
   -webkit-box-orient: vertical;
@@ -53,30 +43,6 @@
   line-clamp: 2;
   overflow: hidden;
   overflow-wrap: anywhere;
-}
-/* On narrow screens the date, type and page count drop under the module chip instead of being cut short. */
-.viewer__meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 8px;
-  min-width: 0;
-}
-.viewer__chip {
-  display: inline-flex;
-  border-radius: var(--radius-pill);
-}
-.viewer__chip .chip {
-  transition:
-    border-color 120ms var(--ease-out),
-    background-color 120ms var(--ease-out);
-}
-.viewer__chip:hover .chip {
-  border-color: var(--color-border-strong);
-  background: #4d443a;
-}
-:root[data-theme='light'] .viewer__chip:hover .chip {
-  background: color-mix(in oklab, var(--color-surface-2), var(--color-text) 5%);
 }
 .viewer__info {
   font-size: 13px;
@@ -719,11 +685,11 @@ button.viewer-notes__page:hover {
   .viewer {
     height: auto;
   }
-  .viewer__header {
+  .viewer__head {
     flex-wrap: wrap;
   }
   .viewer__titles {
-    flex-basis: calc(100% - 80px);
+    flex-basis: 100%;
   }
   .viewer__actions {
     width: 100%;
@@ -754,6 +720,14 @@ button.viewer-notes__page:hover {
   }
 }
 @media (max-width: 640px) {
+  /* The three actions share one row on a phone (they wrap on a very narrow one). */
+  .viewer__actions {
+    gap: 8px;
+  }
+  .viewer__actions .btn {
+    flex: 1 1 auto;
+    padding-inline: 12px;
+  }
   .viewer__panel {
     grid-template-columns: 0 minmax(0, 1fr) 0;
   }
