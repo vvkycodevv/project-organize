@@ -122,12 +122,21 @@ function readModule(v: unknown): Module | null {
   return m as unknown as Module;
 }
 
+/** A note's optional fields: one of another type is dropped, the note kept. */
+function readNoteOptional(n: unknown): unknown {
+  const note = n as Record<string, unknown>;
+  if (note.quoteAt === undefined || (Number.isInteger(note.quoteAt) && (note.quoteAt as number) >= 0)) return note;
+  const rest = { ...note };
+  delete rest.quoteAt;
+  return rest;
+}
+
 function readDoc(v: unknown): Doc | null {
   if (!isObject(v) || !fits(v, DOC_FIELDS)) return null;
   const d: Record<string, unknown> = {
     ...v,
     guesses: (v.guesses as unknown[]).filter((g) => isObject(g) && isString(g.code) && isNumber(g.score)),
-    notes: (v.notes as unknown[]).filter((n) => isObject(n) && fits(n, NOTE_FIELDS)),
+    notes: (v.notes as unknown[]).filter((n) => isObject(n) && fits(n, NOTE_FIELDS)).map(readNoteOptional),
   };
   for (const [k, ok] of Object.entries(DOC_OPTIONAL)) if (d[k] !== undefined && !ok(d[k])) delete d[k];
   return d as unknown as Doc;

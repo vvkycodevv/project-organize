@@ -10,44 +10,13 @@ import type { Doc, Note } from '../../state/types';
 import { showToast } from '../../state/ui';
 import { readDraft, writeDraft } from './drafts';
 import { downloadText, noteItemId, notesMarkdown, sortedNotes, type NotesAsk } from './notes';
+import { pageSelection, QUOTE_MAX, type PickedPassage } from './passage';
 import { DocMenu } from './shared';
 import { Icon } from '../../components/Icon';
 
 type Scope = 'page' | 'all';
 
 const optionsId = (noteId: string) => `note-options-${noteId}`;
-
-/** Longest linked passage, the ellipsis included (the passage input has the same maxLength). */
-const QUOTE_MAX = 240;
-
-/** A long passage is cut at a word and ends in "…", so it never stops mid-word without a sign. */
-function shortQuote(text: string): string {
-  if (text.length <= QUOTE_MAX) return text;
-  const cut = text.slice(0, QUOTE_MAX - 1);
-  return `${(/\s/.test(text[QUOTE_MAX - 1]) ? cut : cut.replace(/\s+\S*$/, '')).trimEnd()}…`;
-}
-
-/**
- * The part of the current selection that lies on the page's own text (the PDF text layer or a text page),
- * or '' when none of it does. A drag that runs past the page is trimmed to the page, so marker digits,
- * the page number and the notes panel's own words never become a linked passage.
- */
-function pageSelection(): string {
-  const sel = window.getSelection();
-  if (!sel || sel.isCollapsed || !sel.rangeCount) return '';
-  const host = document.querySelector('.viewer__stage .textLayer, .viewer__stage .text-page:not(.text-page--empty)');
-  const range = sel.getRangeAt(0);
-  if (!host || !range.intersectsNode(host)) return '';
-  const page = document.createRange();
-  page.selectNodeContents(host);
-  if (range.compareBoundaryPoints(Range.START_TO_START, page) > 0) page.setStart(range.startContainer, range.startOffset);
-  if (range.compareBoundaryPoints(Range.END_TO_END, page) < 0) page.setEnd(range.endContainer, range.endOffset);
-  if (page.collapsed) return '';
-  // Read through the selection, which keeps the page's line breaks as spaces; the highlight shrinks to the page.
-  sel.removeAllRanges();
-  sel.addRange(page);
-  return sel.toString();
-}
 
 /** True when all of `el` shows: inside the window and inside every box around it that clips (the page's scroller).
  *  Its scroll margin counts as part of it (a note's keeps room for its focus ring). */
@@ -81,7 +50,8 @@ export function NotesPanel({
   pins: Map<string, number>;
   /** Numbered pins only where the page draws the matching markers (demo pages). */
   showPins: boolean;
-  onGoToPage: (p: number) => void;
+  /** A note's page reference: shows its page, and the note's linked passage on it for a moment. */
+  onGoToPage: (p: number, note: Note) => void;
   /** Set when the panel was opened to write a note or to show one: done once, then onAsked() clears it. */
   ask: NotesAsk | null;
   onAsked: () => void;
@@ -92,9 +62,10 @@ export function NotesPanel({
   const [draft, setDraft] = useState(saved.text);
   const [quote, setQuote] = useState<string | null>(saved.quote);
   const [quotePage, setQuotePage] = useState<number | null>(saved.quotePage);
+  const [quoteAt, setQuoteAt] = useState<number | null>(saved.quoteAt);
   const [quoteEditing, setQuoteEditing] = useState(saved.quoteEditing);
   const [editing, setEditing] = useState(saved.editing && doc.notes.some((n) => n.id === saved.editing?.id) ? saved.editing : null);
-  const selectionRef = useRef('');
+  const selectionRef = useRef<PickedPassage | null>(null);
   const composerRef = useRef<HTMLDivElement>(null);
   const draftRef = useRef<HTMLTextAreaElement>(null);
   const editRef = useRef<HTMLTextAreaElement>(null);
@@ -102,18 +73,28 @@ export function NotesPanel({
   // so typing adds to the note. Not on mount, so an edit restored from a draft does not take focus.
   const [editRequest, setEditRequest] = useState(0);
   const draftId = useId();
+  const quoteDescId = useId();
+  const quoteHintId = useId();
 
   useEffect(() => {
     if (!ask) return;
     // A frame later: arriving from another screen, the shell first scrolls the new screen to the top and focuses it.
     const frame = requestAnimationFrame(() => {
       onAsked();
-      const note = ask === 'compose' ? null : document.getElementById(noteItemId(ask.note));
-      const target = ask === 'compose' ? composerRef.current : note;
+      if (typeof ask === 'object' && 'passage' in ask) {
+        // "Add note to selection": the passage and its page go in the composer (in place of one linked before).
+        setQuote(ask.passage.quote);
+        setQuotePage(ask.passage.page);
+        setQuoteAt(ask.passage.at);
+        setQuoteEditing(false);
+      }
+      const compose = ask === 'compose' || 'passage' in ask;
+      const note = compose ? null : document.getElementById(noteItemId(ask.note));
+      const target = compose ? composerRef.current : note;
       // Stacked under the viewer (narrower windows) the panel opens below the fold: bring the composer or the note
       // up. Beside the viewer the composer is already in view, and the page stays where it is, header and all.
       if (target && !fullyInView(target)) target.scrollIntoView({ block: 'nearest' });
-      (ask === 'compose' ? draftRef.current : note)?.focus({ preventScroll: true });
+      (compose ? draftRef.current : note)?.focus({ preventScroll: true });
     });
     return () => cancelAnimationFrame(frame);
   }, [ask, onAsked]);
@@ -137,8 +118,8 @@ export function NotesPanel({
   }, [editRequest]);
 
   useEffect(() => {
-    writeDraft(doc.id, { text: draft, quote, quotePage, quoteEditing, editing });
-  }, [doc.id, draft, quote, quotePage, quoteEditing, editing]);
+    writeDraft(doc.id, { text: draft, quote, quotePage, quoteAt, quoteEditing, editing });
+  }, [doc.id, draft, quote, quotePage, quoteAt, quoteEditing, editing]);
 
   // A note being edited that was deleted meanwhile (another tab) has nothing left to edit.
   if (editing && !doc.notes.some((n) => n.id === editing.id)) setEditing(null);
@@ -152,6 +133,7 @@ export function NotesPanel({
   const clearQuote = () => {
     setQuote(null);
     setQuotePage(null);
+    setQuoteAt(null);
     setQuoteEditing(false);
   };
 
@@ -162,7 +144,9 @@ export function NotesPanel({
       draftRef.current?.focus();
       return;
     }
-    actions.addNote(doc.id, { page: notePage, quote: quote?.trim() || undefined, text });
+    const linked = quote?.trim() || undefined;
+    // Which match of the passage was picked, kept only when it is not the first (the first is what is found anyway).
+    actions.addNote(doc.id, { page: notePage, quote: linked, ...(linked && quoteAt ? { quoteAt } : {}), text });
     setDraft('');
     clearQuote();
     draftRef.current?.focus();
@@ -170,11 +154,12 @@ export function NotesPanel({
 
   const linkHighlight = () => {
     // Demo documents draw placeholder lines with no text to select: the student types the passage.
-    const picked = doc.hasFile ? (selectionRef.current || pageSelection()).replace(/\s+/g, ' ').trim() : '';
-    selectionRef.current = '';
+    const picked = doc.hasFile ? (selectionRef.current ?? pageSelection()) : null;
+    selectionRef.current = null;
     if (picked) {
-      setQuote(shortQuote(picked));
+      setQuote(picked.quote);
       setQuotePage(page);
+      setQuoteAt(picked.at);
       setQuoteEditing(false);
     } else {
       // Typing a passage: its page is set when the first text goes in (the student may page on first).
@@ -193,8 +178,8 @@ export function NotesPanel({
    * A note's "Page N". Stacked under the viewer (narrower windows) the page can be off screen above the notes, so the
    * viewer comes into view from its top, where the page starts.
    */
-  const goToPage = (p: number) => {
-    onGoToPage(p);
+  const goToPage = (p: number, note: Note) => {
+    onGoToPage(p, note);
     const stage = document.querySelector<HTMLElement>('.viewer__stage');
     if (stage && !fullyInView(stage)) stage.closest('.viewer__panel')?.scrollIntoView({ block: 'start' });
   };
@@ -263,6 +248,7 @@ export function NotesPanel({
           value={draft}
           placeholder="Write a note about this page"
           onChange={(e) => setDraft(e.target.value)}
+          aria-describedby={quote?.trim() && !quoteEditing ? quoteDescId : undefined}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
               e.preventDefault();
@@ -270,6 +256,11 @@ export function NotesPanel({
             }
           }}
         />
+        {quote?.trim() && !quoteEditing && (
+          <span id={quoteDescId} className="visually-hidden">
+            Linked passage: {quote}
+          </span>
+        )}
         {quote !== null && (
           <div className="viewer-notes__quote viewer-notes__quote--draft">
             <span className="viewer-notes__quote-bar" aria-hidden="true" />
@@ -280,11 +271,14 @@ export function NotesPanel({
                 autoFocus
                 maxLength={QUOTE_MAX}
                 aria-label="Passage to link to this note"
+                aria-describedby={doc.hasFile ? quoteHintId : undefined}
                 placeholder="Type or paste the passage you want to link"
                 onChange={(e) => {
                   const next = e.target.value;
                   if (!quote.trim() && next.trim()) setQuotePage(page);
                   setQuote(next);
+                  // Typed by hand: the passage is looked for on its page from the first match.
+                  setQuoteAt(null);
                 }}
                 onBlur={() => quote.trim() && setQuoteEditing(false)}
                 onKeyDown={(e) => {
@@ -317,13 +311,19 @@ export function NotesPanel({
             </button>
           </div>
         )}
+        {/* What the tester missed: a passage can be picked on the page instead of typed (real files have text). */}
+        {quoteEditing && doc.hasFile && (
+          <p id={quoteHintId} className="viewer-notes__quote-hint">
+            Or select the passage on the page, then choose Add note to selection
+          </p>
+        )}
         <div className="viewer-notes__composer-actions">
           <ModuleChip label={`Page ${notePage}`} color="var(--color-text-muted)" />
           <button
             type="button"
             className="viewer-notes__link"
             onPointerDown={() => {
-              selectionRef.current = doc.hasFile ? pageSelection() : '';
+              selectionRef.current = doc.hasFile ? pageSelection() : null;
             }}
             onClick={linkHighlight}
           >
@@ -341,7 +341,12 @@ export function NotesPanel({
         <div className="viewer-notes__empty">
           <Owl mood="idle" size={96} />
           <p className="viewer-notes__empty-title">No notes on this file yet</p>
-          <p className="viewer-notes__empty-text">Write a note above, or select a passage on the page to link it. Notes are saved with this document.</p>
+          <p className="viewer-notes__empty-text">
+            {/* Demo documents draw placeholder lines: there is nothing to select, so the passage is typed. */}
+            {doc.hasFile
+              ? 'Write a note above, or select a passage on the page to link it. Notes are saved with this document.'
+              : 'Write a note above, and use Link highlight to add the passage it is about. Notes are saved with this document.'}
+          </p>
         </div>
       ) : (
         <ul className="viewer-notes__list" aria-label={scope === 'all' ? 'Notes on all pages' : `Notes on page ${page}`}>
@@ -367,7 +372,8 @@ export function NotesPanel({
                     </span>
                   )}
                   {n.page ? (
-                    <button type="button" className="viewer-notes__page" onClick={() => goToPage(n.page!)} aria-label={`Go to page ${n.page}`}>
+                    <button type="button" className="viewer-notes__page viewer-notes__page--go" onClick={() => goToPage(n.page!, n)} aria-label={`Go to page ${n.page}`}>
+                      <Icon name="page" size={14} />
                       Page {n.page}
                     </button>
                   ) : (

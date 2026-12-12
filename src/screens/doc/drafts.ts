@@ -15,11 +15,13 @@ export type NoteDraft = {
   quote: string | null;
   /** Page the linked passage was picked or typed on (the note is saved there). */
   quotePage: number | null;
+  /** Which match of the passage on its page was picked (see Note.quoteAt); null once it is typed or edited. */
+  quoteAt: number | null;
   quoteEditing: boolean;
   editing: { id: string; text: string } | null;
 };
 
-export const EMPTY_DRAFT: NoteDraft = { text: '', quote: null, quotePage: null, quoteEditing: false, editing: null };
+export const EMPTY_DRAFT: NoteDraft = { text: '', quote: null, quotePage: null, quoteAt: null, quoteEditing: false, editing: null };
 
 const PREFIX = 'nameless:note-draft:';
 const KEY = (docId: string) => `${PREFIX}${docId}`;
@@ -52,6 +54,7 @@ export function readDraft(docId: string): NoteDraft {
         text: typeof d.text === 'string' ? d.text : '',
         quote: typeof d.quote === 'string' ? d.quote : null,
         quotePage: typeof d.quotePage === 'number' ? d.quotePage : null,
+        quoteAt: typeof d.quoteAt === 'number' ? d.quoteAt : null,
         quoteEditing: d.quoteEditing === true,
         editing: d.editing && typeof d.editing.id === 'string' && typeof d.editing.text === 'string' ? d.editing : null,
       };

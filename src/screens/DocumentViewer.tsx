@@ -9,12 +9,14 @@ import { MiniPage } from '../components/PaperPage';
 import { fmtDate, plural } from '../lib/dates';
 import { getFile } from '../lib/fileStore';
 import { actions, docById, getState, moduleColor, useAppState } from '../state/store';
-import type { Doc } from '../state/types';
+import type { Doc, Note } from '../state/types';
 import { showToast, useCornerOwl } from '../state/ui';
 import { hasDraft } from './doc/drafts';
 import { NotesPanel } from './doc/NotesPanel';
 import { notesAskFrom, pageAnnotations, pinNumbers, type NotesAsk } from './doc/notes';
 import { BackLink, DocPath } from './doc/DocPath';
+import { PassageFlash, SelectionNote } from './doc/PagePassage';
+import type { PickedPassage } from './doc/passage';
 import { DocNotFound, useDocScreen } from './doc/shared';
 import './DocumentViewer.css';
 import { Icon } from '../components/Icon';
@@ -98,6 +100,36 @@ function ViewerBody({ doc, color }: { doc: Doc; color: string }) {
       { replace: true },
     );
   };
+
+  // "Add note to selection" on the page: the notes panel opens (when hidden) with the passage and its page filled
+  // in and the cursor in the note.
+  const addFromSelection = useCallback(
+    (passage: PickedPassage) => {
+      setNotesAsk({ passage: { ...passage, page } });
+      if (!notesOpen) {
+        setParams(
+          (prev) => {
+            const next = new URLSearchParams(prev);
+            next.set('panel', 'notes');
+            return next;
+          },
+          { replace: true },
+        );
+      }
+    },
+    [page, notesOpen, setParams],
+  );
+
+  // A note's page reference shows its page and, for a moment, its linked passage there.
+  const [flash, setFlash] = useState<{ key: number; page: number; note: Note } | null>(null);
+  const clearFlash = useCallback(() => setFlash(null), []);
+  const goToNote = useCallback(
+    (p: number, note: Note) => {
+      setPage(p);
+      setFlash(note.quote ? { key: Date.now(), page: p, note } : null);
+    },
+    [setPage],
+  );
 
   // One page on or back. Each step counts from the page in the address bar, which changes at once; `page`
   // lags while route updates render, and any render in between (a page reporting its shape, say) would
@@ -253,6 +285,8 @@ function ViewerBody({ doc, color }: { doc: Doc; color: string }) {
                 textLayer
                 onAspect={setAspect}
               />
+              {doc.hasFile && <SelectionNote page={page} onAdd={addFromSelection} />}
+              <PassageFlash doc={doc} flash={flash} onDone={clearFlash} />
             </div>
           </div>
 
@@ -322,7 +356,7 @@ function ViewerBody({ doc, color }: { doc: Doc; color: string }) {
 
         {/* Numbered pins match the markers drawn on demo pages; real files have no markers to point to. */}
         {notesOpen && (
-          <NotesPanel doc={doc} page={page} pins={pins} showPins={!doc.hasFile} onGoToPage={setPage} ask={notesAsk} onAsked={clearNotesAsk} />
+          <NotesPanel doc={doc} page={page} pins={pins} showPins={!doc.hasFile} onGoToPage={goToNote} ask={notesAsk} onAsked={clearNotesAsk} />
         )}
       </div>
 

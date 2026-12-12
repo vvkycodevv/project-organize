@@ -11,6 +11,8 @@ export interface Note {
   id: string;
   page: number | null; // null = whole document
   quote?: string; // linked highlight text
+  /** Which match of the quote on its page was picked (0 or unset: the first), when it was picked on the page. */
+  quoteAt?: number;
   text: string;
   createdAt: string; // ISO date (yyyy-mm-dd)
 }

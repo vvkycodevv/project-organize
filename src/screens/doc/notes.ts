@@ -30,6 +30,16 @@ const SLOTS: number[][] = [
   [19, 20],
 ];
 
+/** The placeholder lines of a demo page that show one note's highlight (none when it has no slot there). */
+export function noteSlotLines(doc: Doc, noteId: string): number[] {
+  const note = doc.notes.find((n) => n.id === noteId);
+  if (!note?.quote || !note.page) return [];
+  const i = sortedNotes(doc)
+    .filter((n) => n.quote && n.page === note.page)
+    .findIndex((n) => n.id === noteId);
+  return i >= 0 && i < SLOTS.length ? SLOTS[i] : [];
+}
+
 /** Highlights and numbered markers for one page of a document without a real file. */
 export function pageAnnotations(doc: Doc, page: number, pins: Map<string, number>) {
   const highlights = new Set<number>(page === 1 ? (doc.highlights ?? []) : []);
@@ -45,10 +55,12 @@ export function pageAnnotations(doc: Doc, page: number, pins: Map<string, number
 }
 
 /**
- * What the notes panel does once it opens: put the cursor in the composer ("Take notes") or bring one
- * note into view (a note linked from Details or Search). Deep links, Back and Forward only open it.
+ * What the notes panel does once it opens: put the cursor in the composer ("Take notes"), bring one note into
+ * view (a note linked from Details or Search), or start a note on a passage selected on the page ("Add note to
+ * selection": the passage and its page go in the composer, the cursor in the note). Deep links, Back and
+ * Forward only open it.
  */
-export type NotesAsk = 'compose' | { note: string };
+export type NotesAsk = 'compose' | { note: string } | { passage: { quote: string; at: number; page: number } };
 
 /** Route state of a link that opens the notes panel (`/doc/:id?panel=notes`) and asks it for one of the above. */
 export type NotesLinkState = { takeNotes?: true; showNote?: string };
