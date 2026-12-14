@@ -22,6 +22,7 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+pitch-video/*
 
 # Impeccable design-hook cache (local paths)
 .impeccable/hook.cache.json
