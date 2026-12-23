@@ -39,6 +39,7 @@ function fullyInView(el: HTMLElement): boolean {
 export function NotesPanel({
   doc,
   page,
+  selectable,
   pins,
   showPins,
   onGoToPage,
@@ -47,6 +48,8 @@ export function NotesPanel({
 }: {
   doc: Doc;
   page: number;
+  /** The page on screen has text to select (real files, but not a scan without text or a demo page). */
+  selectable: boolean;
   pins: Map<string, number>;
   /** Numbered pins only where the page draws the matching markers (demo pages). */
   showPins: boolean;
@@ -271,7 +274,7 @@ export function NotesPanel({
                 autoFocus
                 maxLength={QUOTE_MAX}
                 aria-label="Passage to link to this note"
-                aria-describedby={doc.hasFile ? quoteHintId : undefined}
+                aria-describedby={selectable ? quoteHintId : undefined}
                 placeholder="Type or paste the passage you want to link"
                 onChange={(e) => {
                   const next = e.target.value;
@@ -311,8 +314,8 @@ export function NotesPanel({
             </button>
           </div>
         )}
-        {/* What the tester missed: a passage can be picked on the page instead of typed (real files have text). */}
-        {quoteEditing && doc.hasFile && (
+        {/* What the tester missed: a passage can be picked on the page instead of typed (when the page has text). */}
+        {quoteEditing && selectable && (
           <p id={quoteHintId} className="viewer-notes__quote-hint">
             Or select the passage on the page, then choose Add note to selection
           </p>
@@ -342,8 +345,8 @@ export function NotesPanel({
           <Owl mood="idle" size={96} />
           <p className="viewer-notes__empty-title">No notes on this file yet</p>
           <p className="viewer-notes__empty-text">
-            {/* Demo documents draw placeholder lines: there is nothing to select, so the passage is typed. */}
-            {doc.hasFile
+            {/* Demo documents draw placeholder lines and scans can have no text: with nothing to select, the passage is typed. */}
+            {selectable
               ? 'Write a note above, or select a passage on the page to link it. Notes are saved with this document.'
               : 'Write a note above, and use Link highlight to add the passage it is about. Notes are saved with this document.'}
           </p>

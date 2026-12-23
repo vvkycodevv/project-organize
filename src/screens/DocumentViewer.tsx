@@ -120,6 +120,16 @@ function ViewerBody({ doc, color }: { doc: Doc; color: string }) {
     [page, notesOpen, setParams],
   );
 
+  // Whether the page on screen has text to select: a scan or photo without text recognition has none, so the notes
+  // panel does not offer to pick a passage on it. Until the page's text is read, a real file is taken to have some
+  // (most do), so the panel's wording does not change while each page loads.
+  const [pageText, setPageText] = useState<{ page: number; has: boolean } | null>(null);
+  const onPageText = useCallback(
+    (p: number, has: boolean) => setPageText((was) => (was?.page === p && was.has === has ? was : { page: p, has })),
+    [],
+  );
+  const selectable = doc.hasFile && (pageText?.page === page ? pageText.has : true);
+
   // A note's page reference shows its page and, for a moment, its linked passage there.
   const [flash, setFlash] = useState<{ key: number; page: number; note: Note } | null>(null);
   const clearFlash = useCallback(() => setFlash(null), []);
@@ -284,6 +294,7 @@ function ViewerBody({ doc, color }: { doc: Doc; color: string }) {
                 width={width}
                 textLayer
                 onAspect={setAspect}
+                onPageText={onPageText}
               />
               {doc.hasFile && <SelectionNote page={page} onAdd={addFromSelection} />}
               <PassageFlash doc={doc} flash={flash} onDone={clearFlash} />
@@ -356,7 +367,16 @@ function ViewerBody({ doc, color }: { doc: Doc; color: string }) {
 
         {/* Numbered pins match the markers drawn on demo pages; real files have no markers to point to. */}
         {notesOpen && (
-          <NotesPanel doc={doc} page={page} pins={pins} showPins={!doc.hasFile} onGoToPage={goToNote} ask={notesAsk} onAsked={clearNotesAsk} />
+          <NotesPanel
+            doc={doc}
+            page={page}
+            selectable={selectable}
+            pins={pins}
+            showPins={!doc.hasFile}
+            onGoToPage={goToNote}
+            ask={notesAsk}
+            onAsked={clearNotesAsk}
+          />
         )}
       </div>
 

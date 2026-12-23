@@ -156,6 +156,32 @@ export function SelectionNote({ page, onAdd }: { page: number; onAdd: (passage: 
 
 type Box = { left: number; top: number; width: number; height: number };
 
+/**
+ * Where the page's scroller (the stage) goes to bring a passage (its boxes, in page coordinates) into view: down to a
+ * third of the way from the top, and sideways, on a page zoomed wider than the stage, to show the whole passage, or
+ * where it starts when it is wider than the stage. Each way stays as it is when the passage already shows that way.
+ */
+function intoView(stage: HTMLElement, page: HTMLElement, boxes: Box[]): { top: number; left: number } {
+  const s = stage.getBoundingClientRect();
+  const b = page.getBoundingClientRect();
+  // The part of the page the stage shows (without its scroll bars), in page coordinates.
+  const view = { left: s.left + stage.clientLeft - b.left, top: s.top + stage.clientTop - b.top, width: stage.clientWidth, height: stage.clientHeight };
+  const to = { top: stage.scrollTop, left: stage.scrollLeft };
+  const top = Math.min(...boxes.map((r) => r.top));
+  const bottom = Math.max(...boxes.map((r) => r.top + r.height));
+  if (top < view.top || bottom > view.top + view.height) to.top += top - view.top - view.height / 3;
+  const pad = 16;
+  let left = Math.min(...boxes.map((r) => r.left));
+  let right = Math.max(...boxes.map((r) => r.left + r.width));
+  if (right - left > view.width - 2 * pad) {
+    left = boxes[0].left;
+    right = Math.min(left + boxes[0].width, left + view.width - 2 * pad);
+  }
+  if (left < view.left) to.left += left - view.left - pad;
+  else if (right > view.left + view.width) to.left += right - view.left - view.width + pad;
+  return to;
+}
+
 /** How long a note's passage stays highlighted after its page reference is used (it fades over the last part). */
 const FLASH_MS = 2400;
 
@@ -195,17 +221,9 @@ export function PassageFlash({ doc, flash, onDone }: { doc: Doc; flash: { key: n
       const first = measure();
       if (!first.length) return done();
       setBoxes(first);
-      // Bring the passage into view inside the page's scroller (a third of the way down), unless it is in view.
+      // Brought into view inside the page's scroller, unless it shows already.
       const stage = box.closest<HTMLElement>('.viewer__stage');
-      if (stage) {
-        const s = stage.getBoundingClientRect();
-        const b = box.getBoundingClientRect();
-        const top = Math.min(...first.map((r) => r.top)) + b.top;
-        const bottom = Math.max(...first.map((r) => r.top + r.height)) + b.top;
-        if (top < s.top || bottom > s.bottom) {
-          stage.scrollTo({ top: stage.scrollTop + top - s.top - s.height / 3, behavior: latest.current.reduced ? 'auto' : 'smooth' });
-        }
-      }
+      if (stage) stage.scrollTo({ ...intoView(stage, box, first), behavior: latest.current.reduced ? 'auto' : 'smooth' });
       ro = new ResizeObserver(() => setBoxes(measure()));
       ro.observe(box);
       timer = window.setTimeout(done, FLASH_MS);

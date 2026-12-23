@@ -81,6 +81,11 @@ type Props = {
   textLayer?: boolean;
   /** Width / height of the PDF page, once known. */
   onAspect?: (aspect: number) => void;
+  /**
+   * Whether the page shown has text to select, once known: a PDF page made from a scan or photo without text
+   * recognition has none, nor does a page that could not be read.
+   */
+  onPageText?: (page: number, hasText: boolean) => void;
 };
 
 type Mode = 'loading' | 'pdf' | 'text' | 'placeholder' | 'error' | 'page-error';
@@ -102,6 +107,7 @@ export function DocPreview({
   width,
   textLayer = false,
   onAspect,
+  onPageText,
 }: Props) {
   const [mode, setMode] = useState<Mode>(doc.hasFile ? 'loading' : 'placeholder');
   const [text, setText] = useState('');
@@ -110,13 +116,15 @@ export function DocPreview({
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const layerRef = useRef<HTMLDivElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);
-  /** The PDF page drawn on the canvas right now, and the width (pt) it is laid out from. */
-  const shown = useRef<{ docId: string; page: number; baseWidth: number } | null>(null);
+  /** The PDF page drawn on the canvas right now, the width (pt) it is laid out from, and whether it has text. */
+  const shown = useRef<{ docId: string; page: number; baseWidth: number; hasText: boolean } | null>(null);
   const onAspectRef = useRef(onAspect);
+  const onPageTextRef = useRef(onPageText);
   const reported = useRef<number | null>(null);
   useEffect(() => {
     onAspectRef.current = onAspect;
-  }, [onAspect]);
+    onPageTextRef.current = onPageText;
+  }, [onAspect, onPageText]);
   // Only a PDF page is drawn for a width; text pages lay themselves out.
   const drawWidth = doc.kind === 'PDF' ? width : undefined;
 
@@ -136,11 +144,16 @@ export function DocPreview({
       const lay = layerRef.current?.firstElementChild as HTMLElement | null;
       lay?.style.setProperty('--total-scale-factor', String(drawWidth / shown.current.baseWidth));
     } else setMode('loading');
+    // A page that cannot be shown has no text to select either.
+    const fail = (m: Mode) => {
+      setMode(m);
+      onPageTextRef.current?.(page, false);
+    };
     (async () => {
       if (doc.kind === 'PDF') {
         const pdf = await loadPdf(doc);
         if (cancelled) return;
-        if (!pdf) return setMode('error');
+        if (!pdf) return fail('error');
         const p = await pdf.getPage(Math.min(Math.max(1, page), pdf.numPages));
         if (cancelled) return;
         const base = p.getViewport({ scale: 1 });
@@ -166,10 +179,13 @@ export function DocPreview({
         if (cancelled) return;
 
         let lay: HTMLDivElement | null = null;
+        // The same page at a new size keeps its text layer, so what is known about its text stays too.
+        let hasText = samePage && !!shown.current?.hasText;
         if (textLayer && !(samePage && layerRef.current?.firstElementChild)) {
           const { TextLayer } = await pdfjs();
           const content = await p.getTextContent();
           if (cancelled) return;
+          hasText = content.items.some((item) => 'str' in item && item.str.trim() !== '');
           lay = document.createElement('div');
           lay.className = 'textLayer';
           // Which page's text this is: a passage looked for after paging waits for the new page's text.
@@ -195,19 +211,22 @@ export function DocPreview({
         canvas.getContext('2d')?.drawImage(off, 0, 0);
         off.width = off.height = 0;
         if (lay) layerRef.current?.replaceChildren(lay);
-        shown.current = { docId: doc.id, page, baseWidth: base.width };
+        shown.current = { docId: doc.id, page, baseWidth: base.width, hasText };
         setMode('pdf');
+        if (textLayer) onPageTextRef.current?.(page, hasText);
       } else {
         const pages = await loadTexts(doc);
         if (cancelled) return;
-        if (!pages) return setMode('error');
-        setText(pages[page - 1] ?? '');
+        if (!pages) return fail('error');
+        const t = pages[page - 1] ?? '';
+        setText(t);
         setTextPage(page);
         setMode('text');
+        onPageTextRef.current?.(page, t.trim() !== '');
       }
     })().catch(() => {
       // A cancelled draw (page or size changed) is not an error: the next draw is already on its way.
-      if (!cancelled) setMode(doc.kind === 'PDF' ? 'page-error' : 'error');
+      if (!cancelled) fail(doc.kind === 'PDF' ? 'page-error' : 'error');
     });
     return () => {
       cancelled = true;
